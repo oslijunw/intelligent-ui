@@ -1,25 +1,69 @@
 # Intelligent UI
 
-把模型输出中的 Markdown、公式、表格、SVG 和交互控件渲染到浏览器对话中。每条消息可以在生成时交互，并独立保存命名状态。SDK 自带 DIL 编译器、72 个组件、Worker 运行时和 AppBlock 沙箱。
+**English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
 
-[下载 v0.1.0 浏览器构建与示例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [版本说明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0)
+Intelligent UI is a browser SDK for rendering model responses that mix Markdown, math, tables, SVG and interactive controls. A reader can move a slider while the rest of the answer is still streaming. Each message has its own state. The SDK includes a DIL compiler, 72 components, an isolated Worker runtime and an AppBlock sandbox.
 
-## 本地运行
+[Download v0.1.0 with examples](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [Release notes](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0)
 
-下载发布包并解压后，在解压目录执行 `node scripts/playground.mjs` 即可使用预构建资源。
+## Interactive examples
 
-从源码运行时，请使用 Node.js 20 或更新版本，在仓库根目录执行以下命令。
+These eight examples use native DIL and simulated data. The screenshots show the original Chinese interface. Select a title to read the DIL source or an image to see it at full size.
 
-```sh
-npm ci
-npm run playground
-```
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/district.dil">Stepped city blocks</a></strong><br>
+      Edit buildings and compare development plans<br>
+      <a href=".github/screenshots/district.png"><img src=".github/screenshots/district.png" alt="Stepped city blocks" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/transit.dil">Exoplanet transits</a></strong><br>
+      Fit a light curve to observations<br>
+      <a href=".github/screenshots/transit.png"><img src=".github/screenshots/transit.png" alt="Exoplanet transits" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/waves.dil">Two-source wave interference</a></strong><br>
+      Move the probe and change the phase difference<br>
+      <a href=".github/screenshots/waves.png"><img src=".github/screenshots/waves.png" alt="Two-source wave interference" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/microgrid.dil">Island microgrid</a></strong><br>
+      Compare battery strategies over 24 hours<br>
+      <a href=".github/screenshots/microgrid.png"><img src=".github/screenshots/microgrid.png" alt="Island microgrid" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/delivery.dil">Urban deliveries</a></strong><br>
+      Close a warehouse and reroute orders<br>
+      <a href=".github/screenshots/delivery.png"><img src=".github/screenshots/delivery.png" alt="Urban deliveries" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/arm.dil">Two-link robot arm</a></strong><br>
+      Inspect collisions and try a detour<br>
+      <a href=".github/screenshots/arm.png"><img src=".github/screenshots/arm.png" alt="Two-link robot arm" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/metro.dil">Metro timetable</a></strong><br>
+      Compare how scheduling strategies absorb delays<br>
+      <a href=".github/screenshots/metro.png"><img src=".github/screenshots/metro.png" alt="Metro timetable" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/factory.dil">Production line</a></strong><br>
+      Make scheduling decisions over 12 rounds<br>
+      <a href=".github/screenshots/factory.png"><img src=".github/screenshots/factory.png" alt="Production line" width="100%"></a>
+    </td>
+  </tr>
+</table>
 
-打开 [交互实验室](http://127.0.0.1:4173/)。选择示例后，直接编辑 DIL、查看组件状态，或点击“模拟流式”观察生成过程。可通过 `PORT=4174 npm run playground` 更换端口。演示使用本地文件，不需要 Python、模型密钥或数据库。切换示例时，当前页在内存中保留编辑内容和交互状态。
+## Use the SDK in a browser
 
-## 在应用中使用
-
-运行 `npm run build` 后，将 `dist/` 中的文件放到站点的静态目录。例如在 HTML 中加载独立脚本。
+Use the prebuilt `dist/` directory from the ZIP. To build it from source, run `npm ci` and `npm run build` with Node.js 20 or later. Serve the files at `/dist/` on your site. This example calculates the total at ¥29 per person.
 
 ```html
 <div id="answer"></div>
@@ -30,15 +74,21 @@ npm run playground
     messageId: 'budget-1',
     text: `{@body const [n,setN]=DIL.useState(8)}
 <card>
-  <slider min={1} max={20} value={n} onChange={setN} label="人数"/>
-  <title>合计 ¥{n * 29}</title>
+  <slider min={1} max={20} value={n} onChange={setN} label="People"/>
+  <title>Total ¥{n * 29}</title>
 </card>`,
     streaming: false
   });
 </script>
 ```
 
-也可以通过 `npm pack` 生成本地安装包，再从其他项目执行 `npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz`。以下示例使用 ESM 入口。
+## Stream a reply with ES modules
+
+This version is available on GitHub Releases. It has not been published to npm. To use the package name below, run `npm pack` in the SDK repository and install the resulting archive in your application.
+
+```sh
+npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz
+```
 
 ```js
 import { mount } from '@nousagent/intelligent-ui';
@@ -55,34 +105,25 @@ export async function showReply(element, id, chunks) {
 }
 ```
 
-每次传入累计文本。同一回复沿用相同的实例和消息 ID，移除消息时调用 `view.destroy()`。模型接入使用 [DIL 提示词](prompts/intelligent-ui.md)，应用自行选择模型和流式传输方式。
+Pass the full text received so far to each `update`. Keep one view and message ID per response. When the stream ends, send one last update with `streaming: false`. Call `view.destroy()` when removing the message.
 
-| 入口 | 用途 |
+Add the [DIL prompt](prompts/intelligent-ui.md) to your model’s instructions. Your application chooses the model and transport. To restore interactions across page loads, save named state via `onStateChange` and pass it back as `initialState` when mounting.
+
+## Entry points and documentation
+
+| Entry point | Purpose |
 | --- | --- |
-| `@nousagent/intelligent-ui` | ESM 主模块和 TypeScript 类型 |
-| `@nousagent/intelligent-ui/loader` | 轻量识别、Markdown 段落复用和延迟加载 |
-| `dist/intelligent-ui.js` | 浏览器全局对象 `IntelligentUI` |
-| `dist/intelligent-ui-loader.js` | 浏览器轻量入口 `IntelligentUILoader` |
-| `dist/manifest.json` | 源码构建时生成的组件目录、版本及带摘要的资源文件名 |
+| `@nousagent/intelligent-ui` | Main ES module and TypeScript declarations |
+| `@nousagent/intelligent-ui/loader` | Lightweight content detection, Markdown reuse and lazy loading |
+| `dist/intelligent-ui.js` | Browser global `IntelligentUI` |
+| `dist/intelligent-ui-loader.js` | Lightweight browser global `IntelligentUILoader` |
+| `dist/manifest.json` | Component catalog, versions and hashed asset names generated by the build |
 
-详见 [协议和 API](docs/reference.md)、[状态及附件接入](docs/host.md)、[隔离与安全边界](docs/security.md)。
+**Documentation in Simplified Chinese**
 
-## 交互示例
+[DIL and browser API](docs/reference.md) · [State and attachments](docs/host.md) · [Sandbox and security](docs/security.md)
 
-以下示例全部使用原生 DIL，数据为教学模拟值。运行 Playground 后可点击右侧链接打开指定案例。
-
-| 源码 | 交互 |
-| --- | --- |
-| [双源水波干涉](examples/waves.dil) | [调节波源与探针](http://127.0.0.1:4173/#waves) |
-| [海岛微电网](examples/microgrid.dil) | [对比 24 小时储能策略](http://127.0.0.1:4173/#microgrid) |
-| [城市配送](examples/delivery.dil) | [模拟仓库停运与调度](http://127.0.0.1:4173/#delivery) |
-| [柔性产线](examples/factory.dil) | [推演 12 轮生产决策](http://127.0.0.1:4173/#factory) |
-| [凌星曲线反演](examples/transit.dil) | [拟合观测曲线](http://127.0.0.1:4173/#transit) |
-| [双连杆轨迹规划](examples/arm.dil) | [检查异常帧并试算绕行点](http://127.0.0.1:4173/#arm) |
-| [列车运行图重排](examples/metro.dil) | [对比扰动和恢复策略](http://127.0.0.1:4173/#metro) |
-| [退台街区生成器](examples/district.dil) | [编辑体块并比较方案](http://127.0.0.1:4173/#district) |
-
-## 开发与验证
+## Development and checks
 
 ```sh
 npm run typecheck
@@ -90,10 +131,10 @@ npm test
 npm pack --dry-run
 ```
 
-测试命令先构建 SDK，再用 Vitest、jsdom 和 Worker 测试工具验证输入、流式更新、状态恢复、资源处理和沙箱通信。构建只写入仓库内的 `.cache/` 与 `dist/`。
+The test command builds the SDK first. Vitest, jsdom and a Worker harness cover streaming, interaction, state restoration, media and sandbox messaging. The build writes to `.cache/` and `dist/` in this repository.
 
-## 来源与许可
+## Credits and licensing
 
-这是独立的社区实现，与 OpenAI 无官方关联。DIL 基于 [Disdjj/intelligent-ui-demo](https://github.com/Disdjj/intelligent-ui-demo) 的 MIT 代码扩展，详见 [来源记录](vendor/dil/README.md) 和 [上游许可证](vendor/dil/LICENSE)。KaTeX 字体的声明见 [字体许可](licenses/KaTeX-fonts.txt)。构建会生成 `dist/LICENSES.txt`。
+This independent community project is unaffiliated with OpenAI. The DIL implementation extends the MIT-licensed [Disdjj/intelligent-ui-demo](https://github.com/Disdjj/intelligent-ui-demo). See the [implementation history](vendor/dil/README.md), [upstream license](vendor/dil/LICENSE) and [KaTeX font notices](licenses/KaTeX-fonts.txt). The build collects third-party notices in `dist/LICENSES.txt`.
 
-v0.1.0 通过 GitHub Releases 提供。尚未发布到 npm，文中的包名用于本地安装。自有部分暂未选定公开分发许可，见 [LICENSE](LICENSE)。
+The project has not yet selected a public redistribution license for its original contributions. See [LICENSE](LICENSE).
