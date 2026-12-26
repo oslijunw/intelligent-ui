@@ -2,27 +2,116 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
 
-Intelligent UI 是一套瀏覽器 SDK，能在同一則模型回覆中呈現 Markdown、數學公式、表格、SVG 與互動元件。回覆還在產生時，讀者就能拖曳滑桿。每則訊息各自管理狀態。 SDK 內含 DIL 編譯器、72 個元件、隔離的 Worker 執行環境及 AppBlock 沙箱。
+**讓使用者在模型產生回覆時，直接操作訊息中的介面。**
 
-[下載 v0.1.0 瀏覽器版與範例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [版本說明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0)
+Intelligent UI 是聊天應用程式的瀏覽器 SDK。模型可以在同一條文字串流中輸出 Markdown 和互動元件。讀者能一邊閱讀，一邊調整參數、查看圖表或比較方案。
 
-## 互動範例
+[下載 v0.1.0 瀏覽器版與範例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [版本說明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0) · TypeScript · ES Modules · [License](LICENSE)
 
-八個範例均使用原生 DIL 和模擬資料，截圖保留簡體中文介面。點選標題可查看 DIL 原始碼，點選截圖可查看大圖。
+[快速開始](#quick-start) · [串流整合](#stream) · [範例](#gallery) · [元件](#components) · [整合說明](#integration)
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <strong><a href="examples/district.dil">階梯式街廓</a></strong><br>
-      編輯建築量體並比較設計方案<br>
+      替選取的建築加一層，觀察容積率如何改變。<br>
       <a href=".github/screenshots/district.png"><img src=".github/screenshots/district.png" alt="階梯式街廓" width="100%"></a>
     </td>
     <td width="50%" valign="top">
       <strong><a href="examples/transit.dil">系外行星凌日</a></strong><br>
-      以觀測資料擬合光變曲線<br>
+      拖曳時間滑桿，查看行星位置和擬合殘差。<br>
       <a href=".github/screenshots/transit.png"><img src=".github/screenshots/transit.png" alt="系外行星凌日" width="100%"></a>
     </td>
   </tr>
+</table>
+
+這兩個範例都使用原生 DIL。點選標題可查看原始碼，點選圖片可放大。截圖保留簡體中文介面。
+
+## 何時適合使用 Intelligent UI？
+
+使用者請模型估算團體旅行費用。同行人數從 8 人改為 10 人時，如何得知新的總價？
+
+| 輸出格式 | 使用者能做什麼 | 應用程式需要處理什麼 |
+| --- | --- | --- |
+| Markdown | 查看預先列出的費用表。 | 呈現文字和表格。 |
+| 產生的 HTML + JS | 如果頁面提供人數輸入欄位，就能自行調整。 | 隔離程式碼、管理頁面生命週期，並將狀態傳回對話。 |
+| Intelligent UI | 拖曳訊息裡的滑桿就能在本機重新計算，無需再次呼叫模型。 | 為每則訊息掛載一個檢視，決定要保存的狀態及允許的動作。 |
+
+<a name="quick-start"></a>
+
+## 在本機試用，無需模型
+
+可直接使用 ZIP 檔中的 `dist/` 目錄。若要從原始碼建置，請使用 Node.js 20 或更新版本，依序執行 `npm ci` 和 `npm run build`。將產生的檔案部署到網站的 `/dist/` 路徑。以下範例以每人 ¥29 即時計算總價。
+
+將以下程式碼儲存為與 `dist/` 同層的 `index.html`，透過 HTTP 提供該目錄。把人數從 8 調至 10，總價應從 ¥232 變為 ¥290。
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<div id="answer"></div>
+<script src="/dist/intelligent-ui.js"></script>
+<script>
+  const view = IntelligentUI.mount(document.getElementById('answer'));
+  view.update({
+    messageId: 'budget-1',
+    text: `{@body const [n,setN]=DIL.useState(8)}
+<card>
+  <slider min={1} max={20} value={n} onChange={setN} label="人數"/>
+  <title>合計 ¥{n * 29}</title>
+</card>`,
+    streaming: false
+  });
+</script>
+```
+
+## 運作原理
+
+DIL 在訊息裡描述元件、具名狀態和運算式。上例中反引號之間的文字對應模型輸出，外層的 JavaScript 由應用程式提供。
+
+```mermaid
+flowchart LR
+  A["模型文字"] --> B["增量編譯"]
+  B --> C["靜態內容"] --> E["訊息檢視"]
+  B --> D["隔離的 Worker"] --> E
+  E --> F["使用者操作"] --> D
+```
+
+<a name="stream"></a>
+
+## 整合模型與串流回覆
+
+將 [DIL 提示詞](prompts/intelligent-ui.md) 加入模型指令，請模型產生一張能調整人數的費用卡片。下方 ES 模組接受非同步可迭代物件，每次傳入已解碼的文字片段。模型金鑰請留在伺服器端。
+
+```js
+import { mount } from '/dist/intelligent-ui.esm.js';
+
+export async function showReply(element, id, chunks) {
+  const view = mount(element);
+  let text = '';
+  for await (const chunk of chunks) {
+    text += chunk;
+    view.update({ messageId: id, text, streaming: true });
+  }
+  view.update({ messageId: id, text, streaming: false });
+  return view;
+}
+```
+
+每次呼叫 `update` 時傳入目前為止的完整文字。同一則回覆請沿用相同的實例與訊息 ID。串流結束時再呼叫一次 `update` 並傳入 `streaming: false`。移除訊息時呼叫 `view.destroy()`。
+
+| 收到的內容 | 畫面呈現 |
+| --- | --- |
+| 完整段落 | 使用者可先閱讀內文。 |
+| 尚未完整的元件 | 暫時隱藏未完成的標籤。 |
+| 完整滑桿和狀態宣告 | 後續段落仍在產生時，就能操作滑桿。 |
+
+<a name="gallery"></a>
+
+## 更多互動範例
+
+下列六個範例與開頭的兩個範例均使用模擬資料，可查看[中文原始碼](examples)和[英文原始碼](examples/en)。
+
+<table>
   <tr>
     <td width="50%" valign="top">
       <strong><a href="examples/waves.dil">雙波源干涉</a></strong><br>
@@ -61,55 +150,89 @@ Intelligent UI 是一套瀏覽器 SDK，能在同一則模型回覆中呈現 Mar
   </tr>
 </table>
 
-## 在瀏覽器中使用
+<a name="components"></a>
 
-可直接使用 ZIP 檔中的 `dist/` 目錄。若要從原始碼建置，請使用 Node.js 20 或更新版本，依序執行 `npm ci` 和 `npm run build`。將產生的檔案部署到網站的 `/dist/` 路徑。以下範例以每人 ¥29 即時計算總價。
+## 原生元件
 
-```html
-<div id="answer"></div>
-<script src="/dist/intelligent-ui.js"></script>
-<script>
-  const view = IntelligentUI.mount(document.getElementById('answer'));
-  view.update({
-    messageId: 'budget-1',
-    text: `{@body const [n,setN]=DIL.useState(8)}
-<card>
-  <slider min={1} max={20} value={n} onChange={setN} label="人數"/>
-  <title>合計 ¥{n * 29}</title>
-</card>`,
-    streaming: false
+SDK 已註冊 72 個名稱，包含 SVG 圖元和相容的 HTML 標籤。完整清單請見[元件目錄](src/catalog.ts)。
+
+- **版面**  `box` `column` `row` `grid` `grid-item` `card` `divider` `spacer` `text` `caption` `label` `bold` `code` `pre` `title` `icon` `badge` `link` `spinner`
+- **輸入**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `form`
+- **資料**  `table` `table-row` `table-cell` `list` `list-item` `progress` `chart` `pie-chart`
+- **圖形**  `svg` `g` `rect` `circle` `ellipse` `line` `path` `polyline` `polygon` `svg-text` `tspan`
+- **媒體與公式**  `image` `math` `audio` `video`
+- **擴充**  `app` `AppBlock`
+- **HTML**  `div` `span` `p` `b` `strong` `i` `em` `small` `sub` `sup` `br` `hr` `img` `a` `ul` `ol` `li`
+
+<a name="integration"></a>
+
+## 儲存和還原互動狀態
+
+範例將快照保存在記憶體中，適合同一頁面內重新掛載。若要跨頁還原，請依使用者、對話與訊息保存快照，讀取完成後再掛載。
+
+```js
+import { mount } from '/dist/intelligent-ui.esm.js';
+
+const snapshots = new Map();
+
+export function restoreMessage(element, messageId, text) {
+  const view = mount(element, {
+    initialState: snapshots.get(messageId),
+    onStateChange({ state, signal }) {
+      if (!signal.aborted) snapshots.set(messageId, state);
+    }
   });
-</script>
+  view.update({ messageId, text, streaming: false });
+  return view;
+}
 ```
 
-## 使用 ES 模組呈現串流回覆
+只會還原具名狀態。初始快照上限為 32 KiB。若需要復原操作，請自行在狀態中記錄歷程。
+
+## 選擇擴充方式
+
+表單、圖表與計算可使用原生 DIL。整合既有元件時，請註冊可信的 `renderers` 或 `apps`。自訂 HTML、CSS 和 JavaScript 可放在 `AppBlock` 的獨立沙箱 iframe，設定 `appBlocks: false` 即可停用。
+
+## 按需載入與隔離
+
+| 瀏覽器建置檔案 | 原始位元組 | gzip -9 後的位元組 |
+| --- | --- | --- |
+| `intelligent-ui-loader.js` | 4,878 | 2,499 |
+| `intelligent-ui.js` | 1,076,284 | 476,453 |
+
+數據來自本機建置的 v0.1.0 瀏覽器檔案。將累計文字交給 `inspectSource`，一般 Markdown 沿用現有的渲染器，遇到公式或 DIL 再載入完整 SDK。
+
+```js
+import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
+
+const runtime = createLoader(() => import('/dist/intelligent-ui.esm.js'));
+
+export async function sdkFor(text) {
+  if (inspectSource(text).kind === 'markdown') return null;
+  return runtime.load();
+}
+```
+
+請將模型輸出視為不可信的輸入。透過 `onAction` 檢查權限後再開啟連結或修改資料。確認 CSP 允許所需的 iframe 和 Worker，隔離環境無法使用時可設定 `mode: 'fallback'`。
+
+## 常見問題
+
+**需要特定模型嗎？**<br>
+SDK 接收文字。請選擇能遵循 DIL 提示詞的模型，並以實際需求測試。
+
+**需要前端框架嗎？**<br>
+瀏覽器指令碼可直接掛載至 DOM 元素。若使用框架，請在卸載時呼叫 `destroy()`。
+
+**可以從 npm 安裝嗎？**<br>
+可下載發行檔案，或從儲存庫建置本機套件。
+
+## 本機安裝與 API
 
 目前可透過 GitHub Releases 下載，尚未發佈到 npm。若要使用下方的套件名稱，請先在 SDK 儲存庫執行 `npm pack`，再到應用程式專案中安裝產生的套件檔。
 
 ```sh
 npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz
 ```
-
-```js
-import { mount } from '@nousagent/intelligent-ui';
-
-export async function showReply(element, id, chunks) {
-  const view = mount(element);
-  let text = '';
-  for await (const chunk of chunks) {
-    text += chunk;
-    view.update({ messageId: id, text, streaming: true });
-  }
-  view.update({ messageId: id, text, streaming: false });
-  return view;
-}
-```
-
-每次呼叫 `update` 時傳入目前為止的完整文字。同一則回覆請沿用相同的實例與訊息 ID。串流結束時再呼叫一次 `update` 並傳入 `streaming: false`。移除訊息時呼叫 `view.destroy()`。
-
-將 [DIL 提示詞](prompts/intelligent-ui.md) 加入模型指令。應用程式可自行選擇模型與傳輸方式。若要在重新載入頁面後還原互動，可透過 `onStateChange` 儲存具名狀態，再於掛載時透過 `initialState` 傳回。
-
-## 進入點與文件
 
 | 進入點 | 用途 |
 | --- | --- |
@@ -123,15 +246,19 @@ export async function showReply(element, id, chunks) {
 
 [DIL 協定與瀏覽器 API](docs/reference.md) · [狀態與附件整合](docs/host.md) · [沙箱與安全界線](docs/security.md)
 
-## 開發與驗證
+<details>
+<summary>查看建置與驗證指令</summary>
 
 ```sh
+npm ci
 npm run typecheck
 npm test
 npm pack --dry-run
 ```
 
 測試指令會先建置 SDK，再透過 Vitest、jsdom 與 Worker 測試工具驗證串流更新、互動、狀態還原、媒體及沙箱通訊。建置結果寫入儲存庫內的 `.cache/` 與 `dist/`。
+
+</details>
 
 ## 來源與授權
 

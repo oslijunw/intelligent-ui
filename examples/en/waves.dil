@@ -1,0 +1,148 @@
+## Two-source wave interference
+{@body const [wavelength,setWavelength] = DIL.useState(2)}
+{@body const [spacing,setSpacing] = DIL.useState(6)}
+{@body const [phase,setPhase] = DIL.useState(0)}
+{@body const [probeX,setProbeX] = DIL.useState(0)}
+{@body const [probeY,setProbeY] = DIL.useState(3)}
+{@body const [experimentId,setExperimentId] = DIL.useState("center")}
+{@body const [revealed,setRevealed] = DIL.useState(false)}
+{@body const presets = [{id:"center",name:"In phase on the bisector",w:2,d:6,p:0,x:0,y:3,question:"Can moving farther from two in-phase sources along their perpendicular bisector produce destructive interference?",answer:"No. Along the bisector, r₁ = r₂. The path difference stays zero, so the normalized intensity stays at 1 for equal amplitudes. Real waves may weaken with distance, but their phases still match.",test:"Keep x = 0 and the phase offset at 0°. Move the probe along y and watch the path difference and intensity."}, {id:"opposite",name:"Opposite phases on the bisector",w:2,d:6,p:180,x:0,y:3,question:"Does zero path difference always mean constructive interference?",answer:"No. A source offset of 180° leaves the waves out of phase even after equal journeys. The normalized intensity is 0. Both path length and source phase matter.",test:"Keep x = 0 and change the phase offset from 180° to 0°. Compare the intensities."}, {id:"offaxis",name:"Off-axis minimum",w:2,d:6,p:0,x:1.5,y:0,question:"With in-phase sources, is the probe at (1.5, 0) cm on a bright or dark fringe? What happens at a wavelength of 3 cm?",answer:"Initially r₁ = 4.5 cm and r₂ = 1.5 cm. With Δr = −3 cm = −1.5λ, the probe sits on a dark fringe at intensity 0. At λ = 3 cm, Δr = −λ and the probe sits on a bright fringe at intensity 1.",test:"Record the intensity, set the wavelength to 3.0 cm and compare the fringes, profile and probe reading."}]}
+{@body const experiment = presets.find(item => item.id === experimentId) || presets[0]}
+{@body const loadPreset = id => { const item = presets.find(p => p.id === id) || presets[0]; setExperimentId(item.id); setWavelength(item.w); setSpacing(item.d); setPhase(item.p); setProbeX(item.x); setProbeY(item.y); setRevealed(false); }}
+{@body const isBaseline = Math.abs(wavelength-experiment.w)<0.001 && Math.abs(spacing-experiment.d)<0.001 && Math.abs(phase-experiment.p)<0.001 && Math.abs(probeX-experiment.x)<0.001 && Math.abs(probeY-experiment.y)<0.001}
+{@body const intensityAt = (x,y) => { const a = Math.hypot(x+spacing/2,y); const b = Math.hypot(x-spacing/2,y); return Math.max(0,Math.min(1,(1+Math.cos(phase*Math.PI/180-2*Math.PI*(b-a)/wavelength))/2)); }}
+{@body const samples = Array.from({length:720},(_,index) => { const col = index%36; const row = Math.floor(index/36); const x = -10+(col+0.5)*20/36; const y = 6-(row+0.5)*12/20; const intensity = intensityAt(x,y); return {id:index,x:20+col*320/36,y:20+row*192/20,fill:"hsl(205, 85%, "+(7+intensity*83).toFixed(1)+"%)"}; })}
+{@body const r1 = Math.hypot(probeX+spacing/2,probeY)}
+{@body const r2 = Math.hypot(probeX-spacing/2,probeY)}
+{@body const pathDifference = r2-r1}
+{@body const effectiveDifference = pathDifference-wavelength*phase/360}
+{@body const probeIntensity = intensityAt(probeX,probeY)}
+{@body const arrivalPhase = ((phase-360*pathDifference/wavelength)%360+360)%360}
+{@body const verdict = probeIntensity>=0.95 ? "Near maximum · bright" : probeIntensity<=0.05 ? "Near minimum · dark" : "Intermediate"}
+{@body const probeSvgX = 20+(probeX+10)*16}
+{@body const probeSvgY = 20+(6-probeY)*16}
+{@body const curve = Array.from({length:161},(_,index) => { const x = -10+index/8; return {x:x,value:intensityAt(x,probeY)}; })}
+{@body const curvePoints = curve.map(point => (20+(point.x+10)*16).toFixed(2)+","+(112-100*point.value).toFixed(2)).join(" ")}
+{@body const probeLabelX = probeSvgX>286 ? probeSvgX-8 : probeSvgX+8}
+{@body const probeAnchor = probeSvgX>286 ? "end" : "start"}
+
+<column gap={3}>
+<text>Two sources of equal amplitude. Adjust the controls to compare the interference pattern, horizontal profile and probe reading.</text>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">Interference pattern</title>
+<badge>{verdict}</badge>
+</row>
+<svg viewBox="0 0 360 246">
+<rect x={20} y={20} width={320} height={192} fill="#061a2b"/>
+{#each samples as sample}
+<rect key={sample.id} x={sample.x} y={sample.y} width={320/36+0.15} height={192/20+0.15} fill={sample.fill}/>
+{/each}
+<rect x={20} y={20} width={320} height={192} fill="none" stroke="currentColor" stroke-width={0.7}/>
+<line x1={20} y1={probeSvgY} x2={340} y2={probeSvgY} stroke="#fbbf24" stroke-width={1.5} stroke-dasharray="5 4"/>
+<circle cx={20+(10-spacing/2)*16} cy={116} r={5.5} fill="#e85d75" stroke="#ffffff" stroke-width={1.5}/>
+<circle cx={20+(10+spacing/2)*16} cy={116} r={5.5} fill="#23bfa5" stroke="#ffffff" stroke-width={1.5}/>
+<svg-text x={20+(10-spacing/2)*16} y={101} text-anchor="middle" fill="#ffffff" stroke="#102030" stroke-width={0.4} font-size={12}>S₁</svg-text>
+<svg-text x={20+(10+spacing/2)*16} y={101} text-anchor="middle" fill="#ffffff" stroke="#102030" stroke-width={0.4} font-size={12}>S₂</svg-text>
+<circle cx={probeSvgX} cy={probeSvgY} r={6} fill="none" stroke="#111827" stroke-width={4}/>
+<circle cx={probeSvgX} cy={probeSvgY} r={6} fill="none" stroke="#fde047" stroke-width={2}/>
+<svg-text x={probeLabelX} y={probeSvgY-9} text-anchor={probeAnchor} fill="#fde047" stroke="#102030" stroke-width={0.3} font-size={12}>P</svg-text>
+<svg-text x={20} y={13} fill="currentColor" font-size={10}>y · +6 cm</svg-text>
+<svg-text x={340} y={13} text-anchor="end" fill="currentColor" font-size={10}>Bright = high · Dark = low</svg-text>
+<svg-text x={20} y={228} fill="currentColor" font-size={11}>−10</svg-text>
+<svg-text x={180} y={228} text-anchor="middle" fill="currentColor" font-size={11}>0</svg-text>
+<svg-text x={340} y={228} text-anchor="end" fill="currentColor" font-size={11}>x · +10 cm</svg-text>
+<svg-text x={20} y={243} fill="currentColor" font-size={10}>y = −6 cm · Yellow dashes mark the profile</svg-text>
+</svg>
+<caption>36 × 20 = 720 samples. Colors show time-averaged intensity. Each sample uses the distances to both sources.</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">Sources and probe</title>
+<button onClick={() => loadPreset("center")}>Reset all</button>
+</row>
+<slider label={"Wavelength λ · "+wavelength.toFixed(1)+" cm"} min={0.8} max={5} step={0.1} value={wavelength} onChange={setWavelength}/>
+<slider label={"Separation d · "+spacing.toFixed(1)+" cm"} min={2} max={10} step={0.2} value={spacing} onChange={setSpacing}/>
+<slider label={"Phase offset φ₂ − φ₁ · "+phase.toFixed(0)+"°"} min={-180} max={180} step={15} value={phase} onChange={setPhase}/>
+<slider label={"Probe x · "+probeX.toFixed(1)+" cm"} min={-10} max={10} step={0.1} value={probeX} onChange={setProbeX}/>
+<slider label={"Probe y / profile height · "+probeY.toFixed(1)+" cm"} min={-6} max={6} step={0.1} value={probeY} onChange={setProbeY}/>
+<caption>The sources sit at (−d/2, 0) and (+d/2, 0). Move y to shift the profile or x to move the probe along it.</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">Intensity profile</title>
+<badge>{"I / Imax = "+probeIntensity.toFixed(3)}</badge>
+</row>
+<text>{"P = ("+probeX.toFixed(1)+", "+probeY.toFixed(1)+") cm · "+verdict}</text>
+<svg viewBox="0 0 360 148">
+<line x1={20} y1={12} x2={340} y2={12} stroke="currentColor" opacity={0.18}/>
+<line x1={20} y1={62} x2={340} y2={62} stroke="currentColor" opacity={0.18}/>
+<line x1={20} y1={112} x2={340} y2={112} stroke="currentColor" opacity={0.6}/>
+<line x1={20} y1={12} x2={20} y2={112} stroke="currentColor" opacity={0.6}/>
+<svg-text x={14} y={16} text-anchor="end" fill="currentColor" font-size={10}>1</svg-text>
+<svg-text x={14} y={66} text-anchor="end" fill="currentColor" font-size={10}>½</svg-text>
+<svg-text x={14} y={116} text-anchor="end" fill="currentColor" font-size={10}>0</svg-text>
+<polyline points={curvePoints} fill="none" stroke="#258bc9" stroke-width={2}/>
+<line x1={probeSvgX} y1={12} x2={probeSvgX} y2={112} stroke="#b8860b" stroke-width={1} stroke-dasharray="3 3"/>
+<circle cx={probeSvgX} cy={112-100*probeIntensity} r={4.5} fill="#fbbf24" stroke="#6b4b00" stroke-width={1}/>
+<svg-text x={20} y={132} fill="currentColor" font-size={11}>−10</svg-text>
+<svg-text x={180} y={132} text-anchor="middle" fill="currentColor" font-size={11}>0</svg-text>
+<svg-text x={340} y={132} text-anchor="end" fill="currentColor" font-size={11}>x / cm +10</svg-text>
+<svg-text x={180} y={147} text-anchor="middle" fill="currentColor" font-size={10}>Horizontal slice · 161 samples</svg-text>
+</svg>
+<table>
+<table-row><table-cell>Distance r₁ to S₁</table-cell><table-cell>{r1.toFixed(3)+" cm"}</table-cell></table-row>
+<table-row><table-cell>Distance r₂ to S₂</table-cell><table-cell>{r2.toFixed(3)+" cm"}</table-cell></table-row>
+<table-row><table-cell>Path difference Δr = r₂ − r₁</table-cell><table-cell>{pathDifference.toFixed(3)+" cm"}</table-cell></table-row>
+<table-row><table-cell>Phase on arrival (mod 360°)</table-cell><table-cell>{arrivalPhase.toFixed(1)+"°"}</table-cell></table-row>
+<table-row><table-cell>Effective path difference / λ</table-cell><table-cell>{(effectiveDifference/wavelength).toFixed(3)}</table-cell></table-row>
+</table>
+<caption>I ≥ 0.95 is near a maximum and I ≤ 0.05 is near a minimum. Intermediate values lie between these thresholds. The exact extremes are 1 and 0.</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<title size="sm">Experiments</title>
+<select label="Load an experiment" options={presets.map(item => ({label:item.name,value:item.id}))} value={experimentId} onChange={loadPreset}/>
+<text>{experiment.question}</text>
+<text>{experiment.test}</text>
+<row gap={2} wrap align="center">
+<button onClick={() => setRevealed(prev => !prev)}>{revealed ? "Hide answer" : "Show answer"}</button>
+<button onClick={() => loadPreset(experimentId)}>Reload</button>
+<badge>{isBaseline ? "Preset values" : "Values changed"}</badge>
+</row>
+{#if revealed}
+<box padding={3} background="sunken" radius="md">
+<column gap={2}>
+<text><bold>Expected result</bold>{experiment.answer}</text>
+<text>{"Probe reading · "+verdict+", I / Imax = "+probeIntensity.toFixed(3)+", Δr = "+pathDifference.toFixed(3)+" cm."}</text>
+{#if !isBaseline}
+<caption>The answer describes the preset and the steps above. The probe shows the current settings.</caption>
+{/if}
+</column>
+</box>
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">How it works</title>
+<text>The model uses the Euclidean distances to both sources at every sample, without a far-field approximation.</text>
+<text>\(r_1=\sqrt{(x+d/2)^2+y^2}\), \(r_2=\sqrt{(x-d/2)^2+y^2}\).</text>
+<text>\(\Delta r=r_2-r_1,\quad \phi=\phi_2-\phi_1\).</text>
+<text>\[\frac{I}{I_{\max}}=\frac{1+\cos\!\left(\phi-\frac{2\pi\Delta r}{\lambda}\right)}{2}\]</text>
+<text>The effective path difference is \(\Delta_{\mathrm{eff}}=\Delta r-\lambda\phi/(2\pi)\). When \(\Delta_{\mathrm{eff}}/\lambda\) is an integer, interference is fully constructive. At half-integers it is fully destructive.</text>
+<caption>The controls convert degrees to radians for φ. The sources are coherent, with equal frequency and amplitude. The model ignores reflections and attenuation, normalizes by peak intensity and applies the same equations at the source markers.</caption>
+</column>
+</card>
+</column>

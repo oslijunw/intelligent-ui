@@ -1,0 +1,241 @@
+## Urban delivery dispatch
+
+{@body const [peak,setPeak] = DIL.useState(1)}
+{@body const [capacityFactor,setCapacityFactor] = DIL.useState(1)}
+{@body const [strategy,setStrategy] = DIL.useState("cost")}
+{@body const [closedWarehouses,setClosedWarehouses] = DIL.useState([])}
+{@body const [selectedZone,setSelectedZone] = DIL.useState("z5")}
+{@body const [selectedWarehouse,setSelectedWarehouse] = DIL.useState("A")}
+{@body const [showDetails,setShowDetails] = DIL.useState(false)}
+{@body const warehouses = [{id:"A",name:"NW hub",x:75,y:88,stock:190,dispatch:230},{id:"B",name:"NE hub",x:280,y:95,stock:120,dispatch:185},{id:"C",name:"South hub",x:175,y:280,stock:100,dispatch:170}]}
+{@body const zones = [{id:"z1",name:"North",x:35,y:28,demand:48},{id:"z2",name:"Tech",x:175,y:25,demand:62},{id:"z3",name:"Port",x:325,y:35,demand:45},{id:"z4",name:"West",x:30,y:175,demand:58},{id:"z5",name:"Center",x:180,y:160,demand:76},{id:"z6",name:"East",x:330,y:180,demand:51},{id:"z7",name:"SW",x:65,y:285,demand:65},{id:"z8",name:"SE",x:290,y:300,demand:55}]}
+{@body const distances = [[6,13,25,10,14,28,19,29],[27,13,5,28,16,9,30,20],[28,27,33,17,12,20,8,10]]}
+{@body const routeLimits = [[50,40,22,48,42,20,30,20],[20,45,48,20,44,50,20,35],[20,22,18,35,55,36,55,50]]}
+{@body const routes = warehouses.flatMap((w,h)=>zones.map((z,j)=>({id:w.id+"-"+z.id,h,j,km:distances[h][j],rate:[0.55,0.50,0.48][h]+(j%3)*0.04,cap:routeLimits[h][j]})))}
+{@body const transfers = [{id:"AB",from:0,to:1,km:22,rate:0.22,cap:35},{id:"BA",from:1,to:0,km:22,rate:0.22,cap:35},{id:"AC",from:0,to:2,km:23,rate:0.22,cap:30},{id:"CA",from:2,to:0,km:23,rate:0.22,cap:30},{id:"BC",from:1,to:2,km:22,rate:0.22,cap:32},{id:"CB",from:2,to:1,km:22,rate:0.22,cap:32}]}
+{@body const allocate = (mode,mult,factor,closed) => { const online=warehouses.map(w=>!closed.includes(w.id)); const demand=zones.map(z=>Math.round(z.demand*mult)); const remaining=demand.slice(); const stock=warehouses.map((w,i)=>online[i]?w.stock:0); const dispatch=warehouses.map((w,i)=>online[i]?Math.floor(w.dispatch*factor):0); const used=[0,0,0]; const inbound=[0,0,0]; const outbound=[0,0,0]; const routeCap=routes.map(r=>online[r.h]?Math.floor(r.cap*factor):0); const transferCap=transfers.map(t=>online[t.from]&&online[t.to]?Math.floor(t.cap*factor):0); const routeFlow=routes.map(()=>0); const transferFlow=transfers.map(()=>0); const replenished=routes.map(()=>0); const zoneCost=zones.map(()=>0); let cost=0; let batches=0; for(let step=0;step<6000;step++){ let best=null; for(let e=0;e<routes.length;e++){ const r=routes[e]; if(remaining[r.j]<=0||routeCap[e]<=0||used[r.h]>=dispatch[r.h])continue; for(let donor=0;donor<3;donor++){ if(!online[donor]||stock[donor]<=0)continue; const t=donor===r.h?-1:transfers.findIndex(a=>a.from===donor&&a.to===r.h); if(donor!==r.h&&(t<0||transferCap[t]<=0||used[donor]>=dispatch[donor]))continue; const unit=r.km*r.rate+(t<0?0:transfers[t].km*transfers[t].rate); const q=Math.min(5,remaining[r.j],routeCap[e],stock[donor],dispatch[r.h]-used[r.h],t<0?Infinity:transferCap[t],t<0?Infinity:dispatch[donor]-used[donor]); if(q<=0)continue; const fill=(demand[r.j]-remaining[r.j])/Math.max(1,demand[r.j]); const pressure=used[r.h]/Math.max(1,dispatch[r.h])+(t<0?0:used[donor]/Math.max(1,dispatch[donor])); const score=unit+(mode==="balanced"?30*fill+8*pressure:0); if(!best||score<best.score-1e-9)best={e,donor,t,q,unit,score}; } } if(!best)break; const b=best; const r=routes[b.e]; stock[b.donor]-=b.q; used[r.h]+=b.q; routeCap[b.e]-=b.q; routeFlow[b.e]+=b.q; remaining[r.j]-=b.q; if(b.t>=0){used[b.donor]+=b.q; transferCap[b.t]-=b.q; transferFlow[b.t]+=b.q; replenished[b.e]+=b.q; inbound[r.h]+=b.q; outbound[b.donor]+=b.q;} cost+=b.unit*b.q; zoneCost[r.j]+=b.unit*b.q; batches++; } const missing=remaining.reduce((a,b)=>a+b,0); const total=demand.reduce((a,b)=>a+b,0); return {mode,demand,remaining,stock,dispatch,used,inbound,outbound,routeFlow,transferFlow,replenished,zoneCost,cost,missing,total,served:total-missing,moved:transferFlow.reduce((a,b)=>a+b,0),batches}; }}
+{@body const costResult = allocate("cost",peak,capacityFactor,closedWarehouses)}
+{@body const balancedResult = allocate("balanced",peak,capacityFactor,closedWarehouses)}
+{@body const result = strategy==="cost"?costResult:balancedResult}
+{@body const selectedZoneIndex = zones.findIndex(z=>z.id===selectedZone)}
+{@body const selectedZoneData = zones[selectedZoneIndex]}
+{@body const selectedWarehouseIndex = warehouses.findIndex(w=>w.id===selectedWarehouse)}
+{@body const selectedWarehouseData = warehouses[selectedWarehouseIndex]}
+{@body const money = n => n.toFixed(2)}
+{@body const percent = (a,b) => b>0?Math.round(a/b*100):0}
+{@body const arrow = (x1,y1,x2,y2) => { const dx=x2-x1,dy=y2-y1,len=Math.max(1,Math.hypot(dx,dy)),ux=dx/len,uy=dy/len,x=x1+dx*0.72,y=y1+dy*0.72; return `${x+ux*5},${y+uy*5} ${x-ux*4-uy*3},${y-uy*4+ux*3} ${x-ux*4+uy*3},${y-uy*4-ux*3}`; }}
+{@body const transferPath = t => { const a=warehouses[t.from],b=warehouses[t.to],dx=b.x-a.x,dy=b.y-a.y,len=Math.max(1,Math.hypot(dx,dy)); return `M ${a.x} ${a.y} Q ${(a.x+b.x)/2-dy/len*22} ${(a.y+b.y)/2+dx/len*22} ${b.x} ${b.y}`; }}
+
+<column gap={3}>
+<card padding={3}>
+<row justify="between" align="center" wrap>
+<title size="sm">Current</title>
+<badge>{strategy==="cost"?"Low cost":"Balanced"}</badge>
+</row>
+<grid columns={2}>
+<column gap={0}>
+<caption>Filled / total</caption>
+<title size="lg">{result.served} / {result.total}</title>
+</column>
+<column gap={0}>
+<caption>Unfilled</caption>
+<title size="lg">{result.missing}</title>
+</column>
+<column gap={0}>
+<caption>Cost · CNY</caption>
+<bold>¥{money(result.cost)}</bold>
+</column>
+<column gap={0}>
+<caption>Transfers</caption>
+<bold>{result.moved}</bold>
+</column>
+</grid>
+<caption>Simulated daily orders. Costs include last-mile delivery and hub transfers. Fixed costs and shortage penalties are excluded.</caption>
+</card>
+
+<card padding={3}>
+<row justify="between" align="center">
+<title size="sm">Dispatch settings</title>
+<button onClick={()=>{setPeak(1);setCapacityFactor(1);setStrategy("cost");setClosedWarehouses([]);setSelectedZone("z5");setSelectedWarehouse("A");setShowDetails(false);}}>Reset</button>
+</row>
+<column gap={3}>
+<slider label={"Demand ×"+peak.toFixed(2)} min={0.6} max={2} step={0.05} value={peak} onChange={setPeak}/>
+<slider label={"Capacity ×"+capacityFactor.toFixed(2)} min={0.4} max={1.8} step={0.05} value={capacityFactor} onChange={setCapacityFactor}/>
+<select label="Strategy" value={strategy} onChange={setStrategy} options={[{label:"Low cost",value:"cost"},{label:"Balanced",value:"balanced"}]}/>
+<column gap={1}>
+<label>Close hubs</label>
+<row wrap gap={3}>
+{#each warehouses as w}
+<checkbox key={w.id} checked={closedWarehouses.includes(w.id)} onChange={checked=>setClosedWarehouses(prev=>checked?[...prev,w.id]:prev.filter(id=>id!==w.id))}>{w.id} hub</checkbox>
+{/each}
+</row>
+</column>
+</column>
+<caption>Capacity scales all routes and outbound limits. Stock stays fixed. Closed hubs cannot receive, supply or ship orders.</caption>
+</card>
+
+<card padding={2}>
+<column gap={2}>
+<title size="sm">Delivery network</title>
+<row wrap gap={2}>
+<badge>Blue · last mile</badge>
+<badge>Orange · transfers</badge>
+</row>
+<caption>Thicker routes carry more orders. Arrows point to districts. Purple highlights the selected district. Routes serving the selected hub stay highlighted. Idle routes are hidden.</caption>
+<svg viewBox="0 0 360 335">
+<rect x={1} y={1} width={358} height={333} rx={12} fill="none" stroke="#94a3b8" opacity={0.35}/>
+<path d="M 5 65 L 355 65 M 5 225 L 355 225 M 125 5 L 125 330 M 235 5 L 235 330" fill="none" stroke="#94a3b8" stroke-width={9} opacity={0.10}/>
+{#each routes as route, e}
+{#if result.routeFlow[e]>0}
+<line x1={warehouses[route.h].x} y1={warehouses[route.h].y} x2={zones[route.j].x} y2={zones[route.j].y} stroke={zones[route.j].id===selectedZone?"#8b5cf6":"#3182ce"} stroke-width={1+result.routeFlow[e]/9} opacity={zones[route.j].id===selectedZone||warehouses[route.h].id===selectedWarehouse?0.85:0.16}/>
+<polygon points={arrow(warehouses[route.h].x,warehouses[route.h].y,zones[route.j].x,zones[route.j].y)} fill={zones[route.j].id===selectedZone?"#8b5cf6":"#3182ce"} opacity={zones[route.j].id===selectedZone||warehouses[route.h].id===selectedWarehouse?1:0.25}/>
+{/if}
+{/each}
+{#each transfers as transfer, t}
+{#if result.transferFlow[t]>0}
+<path d={transferPath(transfer)} fill="none" stroke="#d97706" stroke-width={1+result.transferFlow[t]/9} stroke-dasharray="5 4" opacity={warehouses[transfer.from].id===selectedWarehouse||warehouses[transfer.to].id===selectedWarehouse?0.95:0.35}/>
+{/if}
+{/each}
+{#each zones as zone, j}
+<g onClick={()=>setSelectedZone(zone.id)}>
+<circle cx={zone.x} cy={zone.y} r={zone.id===selectedZone?17:14} fill={result.remaining[j]>0?"#fff1f2":"#ecfdf5"} stroke={zone.id===selectedZone?"#8b5cf6":result.remaining[j]>0?"#e11d48":"#059669"} stroke-width={zone.id===selectedZone?3:1.5}/>
+<svg-text x={zone.x} y={zone.y+4} text-anchor="middle" fill="#334155" font-size={11}>{j+1}</svg-text>
+<svg-text x={zone.x} y={zone.y+29} text-anchor="middle" fill="currentColor" font-size={11}>{zone.name}</svg-text>
+</g>
+{/each}
+{#each warehouses as w}
+<g onClick={()=>setSelectedWarehouse(w.id)}>
+<rect x={w.x-17} y={w.y-15} width={34} height={30} rx={5} fill={closedWarehouses.includes(w.id)?"#e2e8f0":"#dbeafe"} stroke={w.id===selectedWarehouse?"#7c3aed":"#2563eb"} stroke-width={w.id===selectedWarehouse?3:1.5}/>
+<svg-text x={w.x} y={w.y+5} text-anchor="middle" font-size={14} fill="#1e3a8a">{w.id}</svg-text>
+<svg-text x={w.x} y={w.y+29} text-anchor="middle" fill="currentColor" font-size={11}>{closedWarehouses.includes(w.id)?"Closed":w.name}</svg-text>
+</g>
+{/each}
+</svg>
+<caption>Squares mark hubs. Red rings show unmet demand and green rings show full coverage. Routes and distances are illustrative.</caption>
+<select label="District" value={selectedZone} onChange={setSelectedZone} options={zones.map((z,j)=>({label:(j+1)+" · "+z.name,value:z.id}))}/>
+<select label="Highlight hub" value={selectedWarehouse} onChange={setSelectedWarehouse} options={warehouses.map(w=>({label:w.id+" · "+w.name,value:w.id}))}/>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center">
+<title size="sm">{selectedZoneData.name} · District</title>
+<badge>{result.remaining[selectedZoneIndex]>0?"Shortfall":"Filled"}</badge>
+</row>
+<text>Demand **{result.demand[selectedZoneIndex]}** · Filled **{result.demand[selectedZoneIndex]-result.remaining[selectedZoneIndex]}** · Gap **{result.remaining[selectedZoneIndex]}**</text>
+<text>Cost **¥{money(result.zoneCost[selectedZoneIndex])}** including transfers serving this district.</text>
+<table>
+<table-row>
+<table-cell>Hub</table-cell>
+<table-cell>Distance / fee</table-cell>
+<table-cell>Filled / cap</table-cell>
+</table-row>
+{#each routes.filter(r=>r.j===selectedZoneIndex) as route}
+<table-row>
+<table-cell>{warehouses[route.h].id}{closedWarehouses.includes(warehouses[route.h].id)?" Closed":""}</table-cell>
+<table-cell>{route.km} km<br/>¥{money(route.km*route.rate)}/order</table-cell>
+<table-cell>{result.routeFlow[route.h*8+route.j]} / {closedWarehouses.includes(warehouses[route.h].id)?0:Math.floor(route.cap*capacityFactor)}<br/>Transfer {result.replenished[route.h*8+route.j]} orders</table-cell>
+</table-row>
+{/each}
+</table>
+<caption>Transfers use stock from another hub and count only once toward fulfillment.</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<title size="sm">Hub utilization</title>
+{#each warehouses as w, h}
+<column gap={1}>
+<row justify="between" wrap>
+<bold>{w.id} · {w.name}</bold>
+<text>{closedWarehouses.includes(w.id)?"Closed":percent(result.used[h],result.dispatch[h])+"%"} · {result.used[h]} / {result.dispatch[h]}</text>
+</row>
+<progress value={result.used[h]} max={Math.max(1,result.dispatch[h])} label={w.name+" outbound use"}/>
+<caption>Stock left {result.stock[h]} · In {result.inbound[h]} · Out {result.outbound[h]} orders</caption>
+</column>
+{/each}
+<caption>Outbound volume includes deliveries and transfers. Each transfer uses outbound capacity at both hubs. Remaining stock excludes closed hubs.</caption>
+<divider/>
+<text>**{selectedWarehouseData.id} transfer routes**</text>
+<table>
+<table-row>
+<table-cell>Direction</table-cell>
+<table-cell>Distance / fee</table-cell>
+<table-cell>Filled / cap</table-cell>
+</table-row>
+{#each transfers.filter(t=>t.from===selectedWarehouseIndex||t.to===selectedWarehouseIndex) as transfer}
+<table-row>
+<table-cell>{warehouses[transfer.from].id} → {warehouses[transfer.to].id}</table-cell>
+<table-cell>{transfer.km} km<br/>¥{money(transfer.km*transfer.rate)}/order</table-cell>
+<table-cell>{result.transferFlow[transfers.findIndex(t=>t.id===transfer.id)]} / {closedWarehouses.includes(warehouses[transfer.from].id)||closedWarehouses.includes(warehouses[transfer.to].id)?0:Math.floor(transfer.cap*capacityFactor)}</table-cell>
+</table-row>
+{/each}
+</table>
+<caption>Each direction has its own limit. Only one transfer is allowed and it is reserved together with the final delivery.</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">Compare strategies</title>
+<caption>Both runs use the selected demand, closures and capacity. The low-cost reference changes with these settings.</caption>
+<table>
+<table-row>
+<table-cell>Metric</table-cell>
+<table-cell>Low cost</table-cell>
+<table-cell>Balanced</table-cell>
+</table-row>
+<table-row>
+<table-cell>Filled</table-cell>
+<table-cell>{costResult.served}</table-cell>
+<table-cell>{balancedResult.served}</table-cell>
+</table-row>
+<table-row>
+<table-cell>Gap</table-cell>
+<table-cell>{costResult.missing}</table-cell>
+<table-cell>{balancedResult.missing}</table-cell>
+</table-row>
+<table-row>
+<table-cell>Cost · ¥</table-cell>
+<table-cell>{money(costResult.cost)}</table-cell>
+<table-cell>{money(balancedResult.cost)}</table-cell>
+</table-row>
+<table-row>
+<table-cell>Avg · ¥</table-cell>
+<table-cell>{costResult.served?money(costResult.cost/costResult.served):"—"}</table-cell>
+<table-cell>{balancedResult.served?money(balancedResult.cost/balancedResult.served):"—"}</table-cell>
+</table-row>
+<table-row>
+<table-cell>Transfers</table-cell>
+<table-cell>{costResult.moved}</table-cell>
+<table-cell>{balancedResult.moved}</table-cell>
+</table-row>
+</table>
+<title size="xs">District fulfillment · %</title>
+<Chart content={{chartType:"bar",xKey:"name",series:[{dataKey:"cost",label:"Low cost",valueSuffix:"%"},{dataKey:"balanced",label:"Balanced",valueSuffix:"%"}],data:zones.map((z,j)=>({name:z.name,cost:percent(costResult.demand[j]-costResult.remaining[j],costResult.demand[j]),balanced:percent(balancedResult.demand[j]-balancedResult.remaining[j],balancedResult.demand[j])}))}}/>
+<caption>Check volume and coverage alongside total cost. Spending less may mean serving fewer orders.</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<switch checked={showDetails} onChange={setShowDetails}>Method and data</switch>
+{#if showDetails}
+<title size="sm">Incremental greedy allocation</title>
+<text>The **allocate** function starts from initial stock whenever a setting changes. It computes a feasible allocation without guaranteeing optimality.</text>
+<text>**1. Initialize.** Round scaled demand to the nearest order and round scaled capacity down. Set all capacity at closed hubs to zero.</text>
+<text>**2. Find routes.** Check direct and single-transfer paths. Each needs stock, unmet demand and remaining capacity on every route and outbound hub involved.</text>
+<text>**3. Score.** Low cost minimizes unit cost. Balanced adds 30 × district fulfillment and 8 × total hub utilization along the path. These example weights favor underserved districts and spread the load without guaranteeing fairness.</text>
+<text>**4. Allocate.** Assign up to five orders per batch within all remaining limits. Deduct stock, route capacity, outbound capacity and demand together. Record transport costs. Transfers go directly to last-mile delivery.</text>
+<text>**5. Stop.** When no route remains, count residual demand as unmet. Fixed route and hub order breaks ties. The 6,000-round limit covers all available settings.</text>
+<divider/>
+<text>**Costs.** Multiply distance by the rate per order-km. Last-mile rates range from 0.48 to 0.63 CNY and transfers cost 0.22 CNY. Capacity is in orders per day.</text>
+<text>**Constraints.** A/B/C start with 190/120/100 units and outbound limits of 230/185/170. The eight districts need 460 orders against 410 in stock. At least 50 remain unfilled initially. Vehicle loads, windows, travel time, multiple transfers and carryover are excluded.</text>
+<text>**Limits.** Batch size, scoring and early resource use can leave later gaps. This greedy approach guarantees neither lowest cost nor maximum fulfillment. Check stock, closures, routes and outbound capacity for bottlenecks.</text>
+<caption>Run · {result.batches} batches. Stock stays nonnegative and all routes and hubs remain within capacity. All calculations run locally.</caption>
+{/if}
+</column>
+</card>
+</column>

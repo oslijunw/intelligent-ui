@@ -1,0 +1,210 @@
+## Precision parts · 12 rounds
+{@body const [scenario,setScenario] = DIL.useState("rush")}
+{@body const [decisions,setDecisions] = DIL.useState([])}
+{@body const [priority,setPriority] = DIL.useState("due")}
+{@body const [overtime,setOvertime] = DIL.useState("none")}
+{@body const [service,setService] = DIL.useState("none")}
+{@body const [showRules,setShowRules] = DIL.useState(false)}
+{@body const [showHistory,setShowHistory] = DIL.useState(false)}
+{@body const sum = a => a.reduce((s,v)=>s+v,0)}
+{@body const configs = {rush:{name:"Rush order",cap:[6,5,4,5],reserve:3,orders:[{id:"A",qty:12,due:6},{id:"B",qty:10,due:9},{id:"C",qty:8,due:12}]},tight:{name:"Tight supply",cap:[5,4,4,6],reserve:1,orders:[{id:"A",qty:11,due:6},{id:"B",qty:12,due:8},{id:"C",qty:10,due:11}]}}}
+{@body const names = ["Cut","Mill","Grind","Inspect"]}
+{@body const limits = [0,8,7,6,10]}
+{@body const priorityOptions = [{label:"Earliest due",value:"due"},{label:"Largest gap",value:"gap"},{label:"A first",value:"A"},{label:"B first",value:"B"},{label:"C first",value:"C"}]}
+{@body const overtimeOptions = [{label:"None",value:"none"},{label:"Grind +2 / 6",value:"bottle"},{label:"Line +2 / 18",value:"all"}]}
+{@body const serviceOptions = [{label:"None",value:"none"},{label:"Mill / 5",value:"1"},{label:"Grind / 5",value:"2"}]}
+{@body const replay = (key,actions) => { const cfg=configs[key]; const orders=cfg.orders.map(o=>({...o,shipped:0,onTime:0,scrap:0,q:[o.qty+cfg.reserve,0,0,0,0]})); const maintained=[-99,-99,-99,-99]; const shipments=[]; const history=[]; let cost=0; let scrap=0; let last=null; const totals=()=>[0,1,2,3,4].map(i=>sum(orders.map(o=>o.q[i]))); const initial=totals(); const trend=[{round:0,delivered:0,wip:0,scrap:0}]; actions.forEach((a,k)=>{const r=k+1; const events=[]; const caps=cfg.cap.map((v,i)=>v+(a.overtime==="all"||(a.overtime==="bottle"&&i===2)?2:0)); const protectedAt=i=>r>maintained[i]&&r-maintained[i]<=3; let roundCost=a.overtime==="all"?18:a.overtime==="bottle"?6:0; if(r===6){if(key==="rush"){orders[1].qty+=4;orders[1].q[0]+=4;orders[1].due=8;events.push("B gains four orders and four blanks, due round 8");}else{const cut=Math.min(3,Math.max(0,orders[0].qty-orders[0].shipped));orders[0].qty-=cut;orders[1].due=7;events.push("A canceled "+cut+" units. B due round 7. Stock kept.");}} if(r===3||r===9){const machine=r===3?1:2; const loss=key==="rush"?3:4; const saved=protectedAt(machine); caps[machine]=Math.max(0,caps[machine]-(saved?0:loss)); events.push(names[machine]+(saved?" stop prevented by service":" stop reduces capacity by "+loss+" units"));} const inspected=a.service==="none"?-1:Number(a.service); if(inspected>=0){caps[inspected]=Math.max(0,caps[inspected]-2);roundCost+=5;events.push(names[inspected]+"Service costs 2 units of capacity and protects the next 3 rounds");} const ranked=orders.slice().sort((x,y)=>{if(a.priority==="due")return x.due-y.due||x.id.localeCompare(y.id);if(a.priority==="gap")return (y.qty-y.shipped)-(x.qty-x.shipped)||x.due-y.due;return Number(y.id===a.priority)-Number(x.id===a.priority)||x.due-y.due;}); const moved=[0,0,0,0]; const consumed=[0,0,0,0]; const reasons=["","","",""]; const losses=[0,0,0,0]; let defect=r%3===0&&!protectedAt(2); for(let i=3;i>=0;i--){let left=caps[i]; for(const o of ranked){const need=Math.max(0,o.qty-o.shipped-sum(o.q.slice(i+1))); const space=Math.max(0,limits[i+1]-sum(orders.map(t=>t.q[i+1]))); const n=Math.min(left,o.q[i],need,space); if(n<=0)continue; const bad=i===2&&defect?1:0; if(bad)defect=false; o.q[i]-=n;o.q[i+1]+=n-bad;o.scrap+=bad;scrap+=bad;losses[i]+=bad;consumed[i]+=n;moved[i]+=n-bad;left-=n;} const queued=sum(orders.map(o=>o.q[i])); const full=sum(orders.map(o=>o.q[i+1]))>=limits[i+1]; reasons[i]=caps[i]===0?"Offline":left===0?"At capacity":full?"Blocked":queued===0?"Starved":"Order limit";} if(inspected>=0)maintained[inspected]=r; let delivered=0; let lateNow=0; for(const o of ranked){const n=Math.min(o.q[4],Math.max(0,o.qty-o.shipped));if(n>0){o.q[4]-=n;o.shipped+=n;delivered+=n;if(r<=o.due)o.onTime+=n;else lateNow+=n;shipments.push({round:r,id:o.id,qty:n,due:o.due,onTime:r<=o.due});}} roundCost+=sum(losses)*2;cost+=roundCost; const t=totals(); const backlog=sum(orders.filter(o=>o.due<=r).map(o=>Math.max(0,o.qty-o.shipped))); last={round:r,events,caps,moved,consumed,reasons,losses,delivered,lateNow,roundCost,backlog}; history.push({...last,priority:a.priority,overtime:a.overtime,service:a.service,raw:t[0],wip:sum(t.slice(1,4)),fg:t[4],scrap:sum(losses)}); trend.push({round:r,delivered:sum(orders.map(o=>o.shipped)),wip:sum(t.slice(1,4)),scrap}); }); const t=totals();return {orders,shipments,history,trend,last,totals:t,initial,cost,scrap,round:actions.length,delivered:sum(orders.map(o=>o.shipped)),onTime:sum(orders.map(o=>o.onTime)),demand:sum(orders.map(o=>o.qty)),wip:sum(t.slice(1,4)),maintained}; }}
+{@body const result = replay(scenario,decisions)}
+{@body const baseline = replay(scenario,decisions.map(()=>({priority:"due",overtime:"none",service:"none"})))}
+{@body const done = result.round===12}
+{@body const nextRound = result.round+1}
+{@body const capacity = result.last?result.last.caps:configs[scenario].cap}
+{@body const alerts = result.orders.filter(o=>o.shipped<o.qty&&o.due<=result.round).map(o=>o.id+" overdue by "+(o.qty-o.shipped)+" units").concat(result.last?result.last.reasons.map((s,i)=>(s==="Blocked"||s==="Starved"||s==="Offline")?names[i]+" · "+s:"").filter(Boolean):[])}
+{@body const forecast = nextRound===3?"Mill stop unless serviced in the previous three rounds.":nextRound===6?(scenario==="rush"?"B gains four orders and four blanks. Due round 8.":"Cancel up to three open A units. B is due round 7."):nextRound===9?"Grinder stop unless serviced in the previous three rounds.":nextRound%3===0?"One grinding defect unless serviced in the previous three rounds.":"No events. Output depends on capacity, space and open orders."}
+
+<card padding={3}>
+<column gap={3}>
+<row justify="between" wrap>
+<title size="md">Round {result.round} / 12</title>
+<badge>{done?"Finished":result.round===0?"Ready":"Complete"}</badge>
+</row>
+<select label="Scenario · changing clears decisions" value={scenario} onChange={v=>{setScenario(v);setDecisions([]);}} options={[{label:"Rush order · extra stock",value:"rush"},{label:"Tight supply · longer stops",value:"tight"}]}/>
+<progress value={result.delivered} max={result.demand} label={"Shipped "+result.delivered+" / "+result.demand+" units"}/>
+<row gap={3} wrap>
+<text>In progress **{result.wip}** units</text>
+<text>Scrap **{result.scrap}** units</text>
+<text>Cost **{result.cost}**</text>
+</row>
+<caption>Each round is a fixed interval with no clock, randomness or live equipment.</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<title size="sm">{done?"Decisions locked":"Round "+nextRound+" decisions"}</title>
+{#if !done}
+<text>{forecast}</text>
+<select label="Order priority" value={priority} onChange={setPriority} options={priorityOptions}/>
+<select label="Overtime this round" value={overtime} onChange={setOvertime} options={overtimeOptions}/>
+<select label="Service one station" value={service} onChange={setService} options={serviceOptions}/>
+<caption>Service reduces capacity now and prevents stops or defects for the next three rounds only.</caption>
+{/if}
+<row gap={2} wrap>
+{#if !done}
+<button onClick={()=>setDecisions(prev=>prev.concat([{priority,overtime,service}]))}>Next round</button>
+{/if}
+{#if decisions.length>0}
+<button onClick={()=>setDecisions(prev=>prev.slice(0,-1))}>Undo round</button>
+<button onClick={()=>setDecisions([])}>Restart</button>
+{/if}
+</row>
+{#if result.last}
+<divider/>
+<text>**Result** Shipped {result.last.delivered} · Late {result.last.lateNow} · Scrap {sum(result.last.losses)} · Cost + {result.last.roundCost}.</text>
+{#each result.last.events as event}
+<text>• {event}</text>
+{/each}
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">Production flow · {result.round===0?"Initial stock":"Round "+result.round+" complete"}</title>
+<caption>Arrows show the process. Queues show closing stock. Stations show input and output for the last round. All orders share buffer limits.</caption>
+<svg viewBox="0 0 330 424">
+{#each names as name, i}
+<g transform={"translate(0 "+(i*90)+")"}>
+<rect x={10} y={8} width={100} height={52} rx={7} fill={i>0&&result.totals[i]>=limits[i]?"#fff1d6":"#edf3fa"} stroke={i>0&&result.totals[i]>=limits[i]?"#bd7714":"#6d89a6"}/>
+<svg-text x={60} y={28} text-anchor="middle" font-size={12} fill="#243d55">{i===0?"Raw stock":"Buffer"}</svg-text>
+<svg-text x={60} y={47} text-anchor="middle" font-size={14} fill="#243d55">{result.totals[i]}{i>0?" / "+limits[i]:" units"}</svg-text>
+<path d="M110 34 H138" fill="none" stroke="#718096" stroke-width={2}/>
+<polygon points="138,30 145,34 138,38" fill="#718096"/>
+<rect x={145} y={8} width={175} height={52} rx={7} fill={capacity[i]===0?"#fde6e6":result.last&&result.last.reasons[i]==="At capacity"?"#e1f3ec":"#f2f3f5"} stroke={capacity[i]===0?"#b64747":"#637a76"}/>
+<svg-text x={232} y={26} text-anchor="middle" font-size={13} fill="#263e39">{i+1} · {name} · Cap {capacity[i]}</svg-text>
+<svg-text x={232} y={45} text-anchor="middle" font-size={11} fill="#263e39">{result.last?"In "+result.last.consumed[i]+" → Out "+result.last.moved[i]+" · "+result.last.reasons[i]:"Rated "+configs[scenario].cap[i]+" /round"}</svg-text>
+{#if i<3}
+<path d="M232 60 V77 H60 V91" fill="none" stroke="#718096" stroke-width={2}/>
+<polygon points="56,91 64,91 60,98" fill="#718096"/>
+{/if}
+</g>
+{/each}
+<path d="M232 330 V350 H165 V365" fill="none" stroke="#718096" stroke-width={2}/>
+<polygon points="161,365 169,365 165,372" fill="#718096"/>
+<rect x={55} y={372} width={220} height={43} rx={7} fill="#e1f3ec" stroke="#44816c"/>
+<svg-text x={165} y={389} text-anchor="middle" font-size={12} fill="#263e39">Finished goods {result.totals[4]} / 10 → Ship</svg-text>
+<svg-text x={165} y={406} text-anchor="middle" font-size={12} fill="#263e39">Shipped {result.delivered} · On time {result.onTime} units</svg-text>
+</svg>
+<text>**Bottleneck** {scenario==="rush"?"Grinding has the lowest capacity at four units per round.":"Milling and grinding both handle four units per round."} Stock, buffers, stops and demand can further limit output.</text>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">Orders</title>
+{#each result.orders as order}
+<box padding={2} border radius="md">
+<row justify="between" wrap>
+<text>**{order.id}** · Due round {order.due} </text>
+<badge>{order.shipped>=order.qty?"Filled":order.due<=result.round?"Late":"Open"}</badge>
+</row>
+<progress value={order.shipped} max={order.qty} label={order.shipped+" / "+order.qty+" units"}/>
+<caption>Due {Math.max(0,order.qty-order.shipped)} · On time {order.onTime} · Raw {order.q[0]} · WIP {sum(order.q.slice(1,4))} · Done {order.q[4]} · Scrap {order.scrap}</caption>
+</box>
+{/each}
+<title size="xs">Alerts</title>
+{#if alerts.length===0}
+<text>{result.round===0?"Watch for events in rounds 3, 6 and 9.":"No overdue orders, outages, shortages or blockages."}</text>
+{:else}
+{#each alerts as alert}
+<text>• {alert}</text>
+{/each}
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">History</title>
+<caption>Cumulative shipments, scrap and closing work in progress, in units.</caption>
+<Chart content={{chartType:"line",xKey:"round",xType:"number",series:[{dataKey:"delivered",label:"Shipped"},{dataKey:"wip",label:"WIP"},{dataKey:"scrap",label:"Scrap"}],data:result.trend}}/>
+<text>**Baseline** Same events, earliest due first, no overtime or service.</text>
+<row gap={3} wrap>
+<text>Shipped {result.delivered} / Base {baseline.delivered}</text>
+<text>On time {result.onTime} / Base {baseline.onTime}</text>
+<text>Cost {result.cost} / Base {baseline.cost}</text>
+</row>
+<caption>The baseline replays independently. Higher output can still cost more or arrive late.</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">Shipments</title>
+{#if result.shipments.length===0}
+<text>No deliveries yet. New blanks take at least four rounds.</text>
+{:else}
+<table>
+<table-row><table-cell>Round / order</table-cell><table-cell>Qty</table-cell><table-cell>Due / status</table-cell></table-row>
+{#each result.shipments as shipment}
+<table-row>
+<table-cell>{shipment.round} / {shipment.id}</table-cell>
+<table-cell>{shipment.qty} units</table-cell>
+<table-cell>{shipment.due} / {shipment.onTime?"On time":"Late"}</table-cell>
+</table-row>
+{/each}
+</table>
+{/if}
+<checkbox checked={showHistory} onChange={setShowHistory} label="Show all decisions and results"/>
+{#if showHistory}
+{#if decisions.length===0}
+<text>No decisions yet.</text>
+{/if}
+{#each result.history as record}
+<box padding={2} border radius="md">
+<text>**Round {record.round}** · {priorityOptions.find(p=>p.value===record.priority).label}</text>
+<caption>{overtimeOptions.find(p=>p.value===record.overtime).label} · {serviceOptions.find(p=>p.value===record.service).label}</caption>
+<text>Shipped {record.delivered} · Scrap {record.scrap} · WIP {record.wip} · Raw {record.raw} · Overdue {record.backlog} · Cost {record.roundCost}</text>
+{#each record.events as event}
+<caption>{event}</caption>
+{/each}
+</box>
+{/each}
+{/if}
+</column>
+</card>
+
+{#if done}
+<card padding={3}>
+<column gap={2}>
+<title size="sm">Round 12 review</title>
+<text>**{result.delivered===result.demand?"All filled":"Still "+(result.demand-result.delivered)+" open"}** · On-time rate **{Math.round(result.onTime/result.demand*100)}%** · Late {result.delivered-result.onTime} units.</text>
+<text>Scrap {result.scrap} · Raw {result.totals[0]} · WIP {result.wip} · Finished {result.totals[4]} · Cost {result.cost}.</text>
+<text>vs. baseline · Shipped {result.delivered-baseline.delivered>=0?"+":""}{result.delivered-baseline.delivered} · On time {result.onTime-baseline.onTime>=0?"+":""}{result.onTime-baseline.onTime} · Cost delta {result.cost-baseline.cost>=0?"+":""}{result.cost-baseline.cost}.</text>
+<text>Blocked {sum(result.history.map(h=>h.reasons.filter(s=>s==="Blocked").length))} station-rounds · Starved {sum(result.history.map(h=>h.reasons.filter(s=>s==="Starved").length))} station-rounds · Service {decisions.filter(a=>a.service!=="none").length} · Overtime {decisions.filter(a=>a.overtime!=="none").length} rounds.</text>
+<caption>The on-time rate uses revised demand. Unfilled orders miss the target and stock does not count as shipped. Undo round 12 to revise the last decision or restart to compare strategies.</caption>
+</column>
+</card>
+{/if}
+
+<card padding={3}>
+<checkbox checked={showRules} onChange={setShowRules} label="Rules and assumptions"/>
+{#if showRules}
+<column gap={2}>
+<title size="sm">Round sequence</title>
+<text>1. Milling stops in round 3, orders change in round 6 and grinding stops in round 9. Stops last one round and remove three units of capacity for Rush order or four for Tight supply.</text>
+<text>2. Capacity equals rated capacity plus overtime, less stops and two units for service, with a floor of zero. Overtime adds two units to either grinding or every station. Submit choices each round.</text>
+<text>3. Process stations in reverse order, from inspection to cutting. Each reads its opening queue and uses the same priority. Items advance at most one step. Freed space is available immediately.</text>
+<text>4. Limit input to available capacity, queued units, downstream space and unmet demand less downstream stock. Canceled work can remain in queues.</text>
+<text>5. In rounds 3, 6, 9 and 12, scrap the first item ground unless grinding was serviced in the preceding three rounds. Empty stations generate no scrap. Defects consume material and capacity. Spare stock can replace them later.</text>
+<text>6. Ship automatically at round end without a transport limit. Delivery by the current due round counts as on time. Remaining due orders become overdue. Later schedule changes leave past shipments unchanged.</text>
+<title size="sm">Priority, stock and costs</title>
+<text>Sort by earliest due date or largest opening shortfall. After a preferred order, sort the others by due date. Ties use A, B, C. All stations share one priority order.</text>
+<text>Each order owns its blanks. Rush order adds three spare units per order and Tight supply adds one. Extra B orders add four blanks. Cancellations leave existing stock and work in progress.</text>
+<text>Shared buffers hold 8, 7 and 6 units, with space for 10 finished units. Raw storage is unlimited. No purchases, outsourcing or overtime carryover.</text>
+<text>Simulated fees are 6 for grinding overtime, 18 for line overtime, 5 per service and 2 per defect. Fixed costs, inventory and penalties are excluded. These figures do not measure profit.</text>
+<text>Service protects the chosen machine for the next three rounds. Grinding service also prevents defects. Service the mill in round 2 to avoid the round 3 stop, or the grinder in round 6 to avoid the round 9 stop.</text>
+<caption>The decisions state stores priority, overtime and service choices. Orders, stock, charts and results replay from these decisions. Undo removes one action. Restart clears decisions but keeps control selections. Only submitted choices affect results.</caption>
+</column>
+{/if}
+</card>

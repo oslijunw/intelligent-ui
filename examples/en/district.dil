@@ -1,0 +1,264 @@
+## Stepped city blocks
+{@body const uses=["Housing","Office","Retail","Mixed"]}
+{@body const colors={"Housing":{roof:"#c3dfeb",left:"#699eb5",right:"#91bdd0",flat:"#9cc4d4"},"Office":{roof:"#ced2ef",left:"#858ab8",right:"#a7acd4",flat:"#a8add3"},"Retail":{roof:"#f5d9aa",left:"#bd9459",right:"#dbb47c",flat:"#dfbd8e"},"Mixed":{roof:"#c8dfd1",left:"#79a08b",right:"#a0c1ae",flat:"#9fbeac"}}}
+{@body const preset=(name)=>Array.from({length:9},(_,i)=>{const r=Math.floor(i/3),c=i%3;return name==="dense"?[i%2?0:1,14+i%5,.5,.76]:name==="garden"?[0,4+i%3,1.5,.40]:name==="street"?[r===2?3:0,r===2?12:8+i%3,1,.56]:[[0,1,0,3,1,3,0,3,0][i],[9,12,8,11,15,10,7,12,9][i],.5+(i%3)*.5,.54+(i%3)*.02]})}
+{@body const [model,setModel]=DIL.useState({p:preset("balanced"),past:[],future:[],note:"Sample plan. Areas use the actual outline of each floor."})}
+{@body const [selected,setSelected]=DIL.useState(4)}
+{@body const [view,setView]=DIL.useState(0)}
+{@body const [savedA,setSavedA]=DIL.useState(null)}
+{@body const [details,setDetails]=DIL.useState(false)}
+{@body const [presetChoice,setPresetChoice]=DIL.useState("balanced")}
+{@body const widthAt=(p,k)=>Math.max(6,32*Math.sqrt(p[3])-2*p[2]*Math.floor(k/3))}
+{@body const floorUse=(p,k)=>p[0]===3?(k<2?"Retail":"Housing"):uses[p[0]]}
+{@body const calc=(ps)=>{let total=0,foot=0,terrace=0,height=0;const areas={"Housing":0,"Office":0,"Retail":0};ps.forEach(p=>{const a=widthAt(p,0)**2;foot+=a;terrace+=a-widthAt(p,p[1]-1)**2;height=Math.max(height,p[1]*3.3);for(let k=0;k<p[1];k++){const area=widthAt(p,k)**2;total+=area;areas[floorUse(p,k)]+=area}});const green=(9216-foot)*.85;return {total,foot,terrace,height,green,far:total/14400,density:foot/14400,greenRate:green/14400,areas}}}
+{@body const commit=(m,p,note)=>({p,past:[...m.past,m.p].slice(-8),future:[],note})}
+{@body const edit=(m,i,k,v)=>commit(m,m.p.map((p,j)=>j===i?p.map((x,h)=>h===k?v:x):p),"Updated block "+(i+1)+" . All views refreshed.")}
+{@body const optimize=(m)=>{let p=m.p.map(x=>[...x]),cuts=0;for(let t=0;t<162;t++){const s=calc(p);let candidates=p.map((v,i)=>({i,n:v[1],a:widthAt(v,v[1]-1)**2})).filter(x=>x.n>11);if(!candidates.length){if(s.far<=2.2+1e-9)break;candidates=p.map((v,i)=>({i,n:v[1],a:widthAt(v,v[1]-1)**2})).filter(x=>x.n>1)}if(!candidates.length)break;candidates.sort((a,b)=>b.a-a.a||b.n-a.n||a.i-b.i);const idx=candidates[0].i;p=p.map((v,i)=>i===idx?[v[0],v[1]-1,v[2],v[3]]:v);cuts++}return cuts?commit(m,p,"Floors removed · "+cuts+" . Height violations come first, then the largest top floors. This heuristic may miss a better plan."):({...m,note:"Height and floor area already comply. Adjust coverage for density and green space."})}}
+{@body const stats=calc(model.p)}
+{@body const base=savedA?calc(savedA):null}
+{@body const active=model.p[selected]}
+{@body const fmt=(x,d=0)=>Number(x).toLocaleString("zh-CN",{minimumFractionDigits:d,maximumFractionDigits:d})}
+{@body const delta=(x,d=0)=>(x>0?"+":"")+fmt(x,d)}
+{@body const rotate=(x,y)=>{const a=x-60,b=y-60;return view===0?[a,b]:view===1?[-b,a]:view===2?[-a,-b]:[b,-a]}}
+{@body const project=(x,y,z=0)=>[200+(x-y)*1.5,207+(x+y)*.75-z*1.65]}
+{@body const pt=(a)=>a.map(v=>v.map(n=>Number(n.toFixed(2))).join(",")).join(" ")}
+{@body const quad=(x,y,w,z)=>[project(x-w/2,y-w/2,z),project(x+w/2,y-w/2,z),project(x+w/2,y+w/2,z),project(x-w/2,y+w/2,z)]}
+{@body const groundPoly=(x,y,w,h)=>pt([[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(v=>{const q=rotate(v[0],v[1]);return project(q[0],q[1])}))}
+{@body const plots=model.p.map((p,i)=>{const x=22+(i%3)*38,y=22+Math.floor(i/3)*38,q=rotate(x,y);return {id:i,p,x,y,q,ground:groundPoly(x-16,y-16,32,32),top:project(q[0],q[1],p[1]*3.3),tiers:Array.from({length:Math.ceil(p[1]/3)},(_,j)=>{const start=j*3,end=Math.min(p[1],start+3),w=widthAt(p,start),lo=quad(q[0],q[1],w,start*3.3),hi=quad(q[0],q[1],w,end*3.3);return {id:j,w,roof:pt(hi),left:pt([hi[3],hi[2],lo[2],lo[3]]),right:pt([hi[2],hi[1],lo[1],lo[2]]),lines:Array.from({length:end-start-1},(_,k)=>{const a=quad(q[0],q[1],w,(start+k+1)*3.3);return pt([a[3],a[2],a[1]])})}})}})}
+{@body const entities=[...plots.map(b=>({id:"b"+b.id,kind:"building",depth:b.q[0]+b.q[1],b})),...plots.flatMap(b=>[[-14.7,-14.7],[14.7,14.7]].map((o,j)=>{const q=rotate(b.x+o[0],b.y+o[1]);const crown=quad(q[0],q[1],3.1,2.4),tip=project(q[0],q[1],5.6),trunk=quad(q[0],q[1],.65,0),up=quad(q[0],q[1],.65,2.8);return {id:"t"+b.id+"-"+j,kind:"tree",depth:q[0]+q[1],left:pt([crown[3],crown[2],tip]),right:pt([crown[2],crown[1],tip]),back:pt([crown[0],crown[1],tip,crown[3]]),trunk:pt([trunk[3],trunk[2],up[2],up[3]])}}))].sort((a,b)=>a.depth-b.depth||a.id.localeCompare(b.id))}
+{@body const roadMarks=[3,41,79,117].flatMap((v,i)=>Array.from({length:7},(_,j)=>[{id:"x"+i+"-"+j,points:groundPoly(v-.22,7+j*16,.44,6)},{id:"y"+i+"-"+j,points:groundPoly(7+j*16,v-.22,6,.44)}]).flat())}
+{@body const ground=quad(0,0,120,0)}
+{@body const groundBottom=quad(0,0,120,-2)}
+{@body const section=Array.from({length:active[1]},(_,k)=>({id:k,w:widthAt(active,k),area:widthAt(active,k)**2,use:floorUse(active,k)}))}
+{@body const constraints=[{name:"Floor area ratio",value:stats.far,limit:2.2,pass:stats.far<=2.2+1e-9,text:fmt(stats.far,2)+" ≤ 2.20",reason:"Remove more floors while keeping at least one per building."},{name:"Height",value:stats.height,limit:36.3,pass:stats.height<=36.3+1e-9,text:fmt(stats.height,1)+" ≤ 36.3 m",reason:"3.3 m per floor, up to 11 floors."},{name:"Coverage",value:stats.density,limit:.38,pass:stats.density<=.38+1e-9,text:fmt(stats.density*100,1)+"% ≤ 38%",reason:"Removing floors leaves the footprint unchanged. Reduce coverage."},{name:"Green space",value:stats.greenRate,limit:.22,pass:stats.greenRate>=.22-1e-9,text:fmt(stats.greenRate*100,1)+"% ≥ 22%",reason:"Reduce coverage to free up ground for planting."}]}
+<card padding={3}>
+<row justify="between" align="center" wrap>
+<title size="md">Nine city blocks</title>
+<badge>120 × 120 m</badge>
+</row>
+<row gap={3} wrap>
+<text>FAR **{fmt(stats.far,2)}**</text>
+<text>Coverage **{fmt(stats.density*100,1)}%**</text>
+<text>Green **{fmt(stats.greenRate*100,1)}%**</text>
+</row>
+<svg viewBox="0 0 400 324" width="100%">
+<polygon points={pt([ground[3],ground[2],groundBottom[2],groundBottom[3]])} fill="#a4aaa6"/>
+<polygon points={pt([ground[2],ground[1],groundBottom[1],groundBottom[2]])} fill="#bbc1be"/>
+<polygon points={pt(ground)} fill="#c6cbd0" stroke="#a2a9b0" stroke-width={.6}/>
+{#each roadMarks as mark}
+<polygon points={mark.points} fill="#f7f5e9" opacity={.85}/>
+{/each}
+{#each plots as plot}
+<polygon points={plot.ground} fill={selected===plot.id?"#dce8c8":"#dce4d4"} stroke={selected===plot.id?"#d66d25":"#b5c1af"} stroke-width={selected===plot.id?1.8:.5} onClick={()=>setSelected(plot.id)}/>
+{/each}
+{#each entities as entity}
+{#if entity.kind==="tree"}
+<g>
+<polygon points={entity.trunk} fill="#8b755b"/>
+<polygon points={entity.back} fill="#85ad74"/>
+<polygon points={entity.left} fill="#4f805b"/>
+<polygon points={entity.right} fill="#699967"/>
+</g>
+{:else}
+<g onClick={()=>setSelected(entity.b.id)}>
+{#each entity.b.tiers as tier}
+<polygon points={tier.left} fill={colors[uses[entity.b.p[0]]].left} stroke={selected===entity.b.id?"#c46928":"#526b75"} stroke-width={selected===entity.b.id?1.1:.35}/>
+<polygon points={tier.right} fill={colors[uses[entity.b.p[0]]].right} stroke={selected===entity.b.id?"#c46928":"#526b75"} stroke-width={selected===entity.b.id?1.1:.35}/>
+{#each tier.lines as line}
+<polyline points={line} fill="none" stroke="#f5f5ec" stroke-width={.55} opacity={.7}/>
+{/each}
+<polygon points={tier.roof} fill={colors[uses[entity.b.p[0]]].roof} stroke={selected===entity.b.id?"#d66d25":"#71858d"} stroke-width={selected===entity.b.id?1.5:.45}/>
+{/each}
+{#if selected===entity.b.id}
+<svg-text x={entity.b.top[0]} y={entity.b.top[1]+3} text-anchor="middle" font-size={10} font-weight="bold" fill="#694126">{entity.b.id+1}</svg-text>
+{/if}
+</g>
+{/if}
+{/each}
+<svg-text x={12} y={316} font-size={10} fill="currentColor">Selected block in orange</svg-text>
+<svg-text x={388} y={316} text-anchor="end" font-size={10} fill="currentColor">{["Southeast","Southwest","Northwest","Northeast"][view]}</svg-text>
+</svg>
+<row gap={2} wrap>
+<button onClick={()=>setView(v=>(v+3)%4)}>↶ Rotate</button>
+<button onClick={()=>setView(v=>(v+1)%4)}>Rotate ↷</button>
+<button disabled={model.past.length===0} onClick={()=>setModel(m=>m.past.length?{p:m.past[m.past.length-1],past:m.past.slice(0,-1),future:[m.p,...m.future].slice(0,8),note:"Undone."}:m)}>Undo</button>
+<button disabled={model.future.length===0} onClick={()=>setModel(m=>m.future.length?{p:m.future[0],past:[...m.past,m.p].slice(-8),future:m.future.slice(1),note:"Redone."}:m)}>Redo</button>
+</row>
+<row gap={2} align="end">
+<box flex>
+<select label="Presets" value={presetChoice} onChange={setPresetChoice} options={[{label:"Balanced",value:"balanced"},{label:"High density",value:"dense"},{label:"Courtyards",value:"garden"},{label:"Mixed street",value:"street"}]}/>
+</box>
+<button onClick={()=>setModel(m=>commit(m,preset(presetChoice),"Preset loaded. Undo available."))}>Load</button>
+</row>
+<caption>Select a preset and press Load to replace the current design.</caption>
+<row gap={3} wrap>
+{#each uses as use}
+<row gap={1} align="center">
+<svg viewBox="0 0 12 12" width={12} height={12}><rect x={1} y={1} width={10} height={10} fill={colors[use].flat}/></svg>
+<caption>{use}</caption>
+</row>
+{/each}
+</row>
+</card>
+
+<card padding={3}>
+<row align="center" justify="between">
+<title size="sm">Edit block</title>
+<badge>{selected+1} · {fmt(active[1]*3.3,1)} m</badge>
+</row>
+<select label="Select plot" value={selected} onChange={setSelected} options={model.p.map((p,i)=>({label:(i+1)+" · "+uses[p[0]]+" · "+p[1]+" floors",value:i}))}/>
+<select label="Use" value={active[0]} onChange={(v)=>setModel(m=>edit(m,selected,0,Number(v)))} options={uses.map((u,i)=>({label:u,value:i}))}/>
+<row gap={2} align="center">
+<button disabled={active[1]<=1} onClick={()=>setModel(m=>edit(m,selected,1,Math.max(1,m.p[selected][1]-1)))}>− Floor</button>
+<box flex>
+<slider label={"Floors · "+active[1]} min={1} max={18} step={1} value={active[1]} onChange={(v)=>setModel(m=>edit(m,selected,1,Number(v)))}/>
+</box>
+<button disabled={active[1]>=18} onClick={()=>setModel(m=>edit(m,selected,1,Math.min(18,m.p[selected][1]+1)))}>+ Floor</button>
+</row>
+<slider label={"Setback every 3 floors · "+fmt(active[2],1)+" m per side"} min={0} max={2} step={.5} value={active[2]} onChange={(v)=>setModel(m=>edit(m,selected,2,Number(v)))}/>
+<slider label={"Coverage · "+fmt(active[3]*100,0)+"%"} min={.3} max={.8} step={.02} value={active[3]} onChange={(v)=>setModel(m=>edit(m,selected,3,Number(v)))}/>
+<caption>Each 32 × 32 m plot has a centered square building. Minimum width is 6 m and each floor is 3.3 m high. Mixed use places retail on the first two floors and housing above.</caption>
+</card>
+
+<card padding={3}>
+<title size="sm">Site plan and section</title>
+<grid columns={2} gap={2}>
+<column gap={1}>
+<label>Plan · north up</label>
+<svg viewBox="0 0 180 220" width="100%">
+<rect x={12} y={20} width={156} height={156} fill="#c6cbd0"/>
+{#each plots as plot}
+<g onClick={()=>setSelected(plot.id)}>
+<rect x={12+(plot.x-16)*1.3} y={20+(plot.y-16)*1.3} width={41.6} height={41.6} fill="#dce4d4" stroke={selected===plot.id?"#d66d25":"#b5c1af"} stroke-width={selected===plot.id?2:.6}/>
+{#each plot.tiers as tier}
+<rect x={12+(plot.x-tier.w/2)*1.3} y={20+(plot.y-tier.w/2)*1.3} width={tier.w*1.3} height={tier.w*1.3} fill={colors[uses[plot.p[0]]].roof} stroke={selected===plot.id?"#c46928":colors[uses[plot.p[0]]].left} stroke-width={.8}/>
+{/each}
+<svg-text x={12+plot.x*1.3} y={24+plot.y*1.3} text-anchor="middle" font-size={11} font-weight="bold" fill="#263d44">{plot.id+1}</svg-text>
+</g>
+{/each}
+<path d="M 160 15 L 160 2 M 157 6 L 160 2 L 163 6" fill="none" stroke="currentColor" stroke-width={1}/>
+<svg-text x={148} y={12} font-size={9} fill="currentColor">N</svg-text>
+<line x1={12} y1={188} x2={168} y2={188} stroke="currentColor" stroke-width={.6}/>
+<svg-text x={90} y={202} text-anchor="middle" font-size={10} fill="currentColor">120 m · 6 m streets</svg-text>
+<svg-text x={90} y={216} text-anchor="middle" font-size={10} fill="currentColor">Select a plot to update all views</svg-text>
+</svg>
+</column>
+<column gap={1}>
+<label>{selected+1} · Section</label>
+<svg viewBox="0 0 180 220" width="100%">
+<line x1={12} y1={190} x2={168} y2={190} stroke="#7e8b7b" stroke-width={2}/>
+{#each section as floor}
+<rect x={90-floor.w*1.8} y={190-(floor.id+1)*8.58} width={floor.w*3.6} height={8.58} fill={colors[floor.use].flat} stroke="#f5f5ed" stroke-width={.7}/>
+{/each}
+<line x1={155} y1={190} x2={155} y2={190-active[1]*8.58} stroke="currentColor" stroke-width={.6}/>
+<line x1={151} y1={190-active[1]*8.58} x2={159} y2={190-active[1]*8.58} stroke="currentColor" stroke-width={.8}/>
+<svg-text x={90} y={180-active[1]*8.58} text-anchor="middle" font-size={10} fill="currentColor">{active[1]} floors / {fmt(active[1]*3.3,1)} m</svg-text>
+<svg-text x={90} y={203} text-anchor="middle" font-size={10} fill="currentColor">Base width {fmt(widthAt(active,0),1)} m</svg-text>
+<svg-text x={90} y={217} text-anchor="middle" font-size={10} fill="currentColor">Axes use different scales</svg-text>
+</svg>
+</column>
+</grid>
+<row justify="between" align="center">
+<text>Floor area **{fmt(section.reduce((s,f)=>s+f.area,0))} m²**</text>
+<button onClick={()=>setDetails(v=>!v)}>{details?"Hide floors":"Floor details"}</button>
+</row>
+{#if details}
+<table>
+<table-row><table-cell> floors</table-cell><table-cell>Use</table-cell><table-cell>Side (m)</table-cell><table-cell>Area (m²)</table-cell></table-row>
+{#each [...section].reverse() as floor}
+<table-row>
+<table-cell>{floor.id+1}F</table-cell>
+<table-cell>{floor.use}</table-cell>
+<table-cell>{fmt(floor.w,2)}</table-cell>
+<table-cell>{fmt(floor.area,1)}</table-cell>
+</table-row>
+{/each}
+</table>
+<caption>Floors in each tier have equal area. Setbacks on floors 4, 7, 10 and above reduce the floor area.</caption>
+{/if}
+</card>
+
+<card padding={3}>
+<title size="sm">Site totals</title>
+<grid columns={2} gap={3}>
+<column gap={0}><caption>Floor area</caption><text>**{fmt(stats.total)} m²**</text></column>
+<column gap={0}><caption>Footprint</caption><text>**{fmt(stats.foot)} m²**</text></column>
+<column gap={0}><caption>Green space</caption><text>**{fmt(stats.green)} m²**</text></column>
+<column gap={0}><caption>Terrace area</caption><text>**{fmt(stats.terrace)} m²**</text></column>
+</grid>
+<Chart content={{chartType:"bar",xKey:"name",series:[{dataKey:"area",label:"Use",valueSuffix:" m²"}],data:["Housing","Office","Retail"].map(name=>({name,area:Math.round(stats.areas[name])}))}}/>
+<table>
+<table-row><table-cell>Use</table-cell><table-cell>Area (m²)</table-cell><table-cell>Share</table-cell></table-row>
+{#each ["Housing","Office","Retail"] as use}
+<table-row>
+<table-cell>{use}</table-cell>
+<table-cell>{fmt(stats.areas[use])}</table-cell>
+<table-cell>{fmt(stats.areas[use]/stats.total*100,1)}%</table-cell>
+</table-row>
+{/each}
+</table>
+<caption>The 14,400 m² site includes 9,216 m² of plots and 5,184 m² of streets. All ratios use total site area. Green space takes 85% of open plot area, excluding streets and roofs. Terrace area excludes the highest roof and does not count toward floor area. This concept model omits basements and regulatory adjustments.</caption>
+</card>
+
+<card padding={3}>
+<row justify="between" align="center" wrap>
+<title size="sm">Plan A vs. current</title>
+<badge>{savedA?"Saved in session":"Empty"}</badge>
+</row>
+<row gap={2} wrap>
+<button onClick={()=>setSavedA(model.p.map(p=>[...p]))}>{savedA?"Replace A":"Save as A"}</button>
+<button disabled={!savedA} onClick={()=>setModel(m=>savedA?commit(m,savedA.map(p=>[...p]),"Plan A restored. Undo available."):m)}>Load A</button>
+</row>
+{#if base}
+<table>
+<table-row><table-cell>Metric</table-cell><table-cell>A</table-cell><table-cell>Change</table-cell></table-row>
+<table-row><table-cell>Area (m²)</table-cell><table-cell>{fmt(base.total)}</table-cell><table-cell>{delta(stats.total-base.total)}</table-cell></table-row>
+<table-row><table-cell>Floor area ratio</table-cell><table-cell>{fmt(base.far,2)}</table-cell><table-cell>{delta(stats.far-base.far,2)}</table-cell></table-row>
+<table-row><table-cell>Coverage</table-cell><table-cell>{fmt(base.density*100,1)}%</table-cell><table-cell>{delta((stats.density-base.density)*100,1)} pp</table-cell></table-row>
+<table-row><table-cell>Green (m²)</table-cell><table-cell>{fmt(base.green)}</table-cell><table-cell>{delta(stats.green-base.green)}</table-cell></table-row>
+<table-row><table-cell>Peak (m)</table-cell><table-cell>{fmt(base.height,1)}</table-cell><table-cell>{delta(stats.height-base.height,1)}</table-cell></table-row>
+{#each ["Housing","Office","Retail"] as use}
+<table-row><table-cell>{use} m²</table-cell><table-cell>{fmt(base.areas[use])}</table-cell><table-cell>{delta(stats.areas[use]-base.areas[use])}</table-cell></table-row>
+{/each}
+</table>
+{#each model.p.map((p,i)=>({id:i,p,old:savedA[i],changed:p.some((v,k)=>v!==savedA[i][k])})).filter(x=>x.changed) as change}
+<row justify="between" align="center" gap={2}>
+<caption>{change.id+1} · {uses[change.old[0]]}→{uses[change.p[0]]} · {change.old[1]}→{change.p[1]} floors · Setback {change.old[2]}→{change.p[2]}m · Coverage {fmt(change.old[3]*100)}→{fmt(change.p[3]*100)}%</caption>
+<button onClick={()=>setSelected(change.id)}>Inspect</button>
+</row>
+{/each}
+{#if model.p.every((p,i)=>p.every((v,k)=>v===savedA[i][k]))}
+<caption>Current settings match A.</caption>
+{/if}
+{:else}
+<caption>Save one snapshot per session to restore a design or compare use, shape and area.</caption>
+{/if}
+</card>
+
+<card padding={3}>
+<row justify="between" align="center" wrap>
+<title size="sm">Design limits</title>
+<badge>{constraints.filter(c=>c.pass).length} / 4 met</badge>
+</row>
+{#each constraints as constraint}
+<column gap={1}>
+<row justify="between" align="center">
+<text>{constraint.pass?"✓":"△"} {constraint.name}</text>
+<text>{constraint.text}</text>
+</row>
+{#if !constraint.pass}
+<caption>{constraint.reason}</caption>
+{/if}
+</column>
+{/each}
+<button onClick={()=>setModel(m=>optimize(m))}>Reduce floors</button>
+<text>{model.note}</text>
+{#if constraints.every(c=>c.pass)}
+<caption>All sample limits met. The optimizer never adds floors or changes use.</caption>
+{:else if !constraints[2].pass || !constraints[3].pass}
+<caption>Coverage or green space still fails. Reduce plot coverage to about 57% or less on every plot to meet both limits.</caption>
+{:else}
+<caption>The optimizer targets height and floor area first. Use, coverage and setbacks stay fixed. Undo the result or save A before comparing.</caption>
+{/if}
+<caption>Up to eight undo and redo steps. Optimization counts as one step. All changes stay in the local example.</caption>
+</card>

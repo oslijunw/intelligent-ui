@@ -1,0 +1,253 @@
+## Two-link inverse kinematics
+{@body const [cfg,setCfg]=DIL.useState({scene:"Detour",l1:2.4,l2:1.8,ox:2.6,oy:1.1,r:0.3,elbow:1,mode:"cart",pts:[[3,0.3],[2.6,1.1],[1,2.8]]})}
+{@body const [selected,setSelected]=DIL.useState(1)}
+{@body const [frame,setFrame]=DIL.useState(0)}
+{@body const [history,setHistory]=DIL.useState([])}
+{@body const [candidates,setCandidates]=DIL.useState([])}
+{@body const [settings,setSettings]=DIL.useState(false)}
+{@body const presets=[{label:"① Obstacle avoidance",value:"Detour"},{label:"② Limits and singularities",value:"Limits"}]}
+{@body const preset=(name)=>name==="Detour"?{scene:"Detour",l1:2.4,l2:1.8,ox:2.6,oy:1.1,r:0.3,elbow:1,mode:"cart",pts:[[3,0.3],[2.6,1.1],[1,2.8]]}:{scene:"Limits",l1:2.4,l2:1.8,ox:1.1,oy:1.1,r:0.38,elbow:1,mode:"cart",pts:[[2.8,-0.6],[4.2,0],[4.6,1],[1.4,2.4]]}}
+{@body const commit=(next)=>{setHistory(prev=>[...prev.slice(-4),cfg]);setCfg(next);setFrame(0);setCandidates([])}}
+{@body const loadScene=(name)=>{commit(preset(name));setSelected(1)}}
+{@body const undo=()=>{if(history.length){setCfg(history[history.length-1]);setHistory(prev=>prev.slice(0,-1));setFrame(0);setCandidates([]);setSelected(1)}}}
+{@body const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))}
+{@body const wrap=(v)=>Math.atan2(Math.sin(v),Math.cos(v))}
+{@body const fk=(a,b,c)=>({ok:true,q1:a,q2:b,ex:c.l1*Math.cos(a),ey:c.l1*Math.sin(a),x:c.l1*Math.cos(a)+c.l2*Math.cos(a+b),y:c.l1*Math.sin(a)+c.l2*Math.sin(a+b)})}
+{@body const ik=(x,y,c,side)=>{const z=(x*x+y*y-c.l1*c.l1-c.l2*c.l2)/(2*c.l1*c.l2);if(z>1+1e-9||z< -1-1e-9)return {ok:false,x,y};const b=side*Math.acos(clamp(z,-1,1));const a=Math.atan2(y,x)-Math.atan2(c.l2*Math.sin(b),c.l1+c.l2*Math.cos(b));return {...fk(a,b,c),x,y}}}
+{@body const segmentDistance=(ax,ay,bx,by,cx,cy)=>{const dx=bx-ax,dy=by-ay;const t=clamp(((cx-ax)*dx+(cy-ay)*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(ax+t*dx-cx,ay+t*dy-cy)}}
+{@body const inspect=(p,c)=>{if(!p.ok)return {...p,clear:null,singular:false,collision:false,bad:true,reason:"Out of reach"};const d1=segmentDistance(0,0,p.ex,p.ey,c.ox,c.oy)-c.r-0.045;const d2=segmentDistance(p.ex,p.ey,p.x,p.y,c.ox,c.oy)-c.r-0.045;const clear=Math.min(d1,d2),singular=Math.abs(Math.sin(p.q2))<0.045,collision=clear<=0;return {...p,d1,d2,clear,singular,collision,bad:collision||singular,reason:[collision?"Collision":"",singular?"Near singular":""].filter(Boolean).join(" · ")||"Clear"}}}
+{@body const sample=(c)=>{const out=[];for(let s=0;s<c.pts.length-1;s++){const a=c.pts[s],b=c.pts[s+1],ia=ik(a[0],a[1],c,c.elbow),ib=ik(b[0],b[1],c,c.elbow);for(let j=s===0?0:1;j<=24;j++){const t=j/24,x=a[0]+(b[0]-a[0])*t,y=a[1]+(b[1]-a[1])*t;let p;if(c.mode==="joint"){p=ia.ok&&ib.ok?fk(ia.q1+wrap(ib.q1-ia.q1)*t,ia.q2+(ib.q2-ia.q2)*t,c):{ok:false,x,y}}else{p=ik(x,y,c,c.elbow)}if(p.ok&&out.length&&out[out.length-1].ok)p={...p,q1:out[out.length-1].q1+wrap(p.q1-out[out.length-1].q1)};out.push({...inspect(p,c),segment:s,u:t})}}return out}}
+{@body const samples=sample(cfg)}
+{@body const activeIndex=clamp(Math.round(frame),0,samples.length-1)}
+{@body const current=samples[activeIndex]}
+{@body const alternate=current.ok?ik(current.x,current.y,cfg,-cfg.elbow):{ok:false}}
+{@body const badCount=samples.filter(p=>p.bad).length}
+{@body const unreachable=samples.filter(p=>!p.ok).length}
+{@body const collisions=samples.filter(p=>p.collision).length}
+{@body const singularities=samples.filter(p=>p.singular).length}
+{@body const firstBad=samples.findIndex(p=>p.bad)}
+{@body const clearValues=samples.filter(p=>p.ok).map(p=>p.clear)}
+{@body const minimum=clearValues.length?Math.min(...clearValues):null}
+{@body const chosen=cfg.pts[clamp(selected,0,cfg.pts.length-1)]}
+{@body const pointOptions=cfg.pts.map((p,i)=>({label:(i===0?"Start":i===cfg.pts.length-1?"End":"Waypoint")+" P"+i,value:i}))}
+{@body const updatePoint=(axis,v)=>{const pts=cfg.pts.map((p,i)=>i===selected?p.map((n,k)=>k===axis?Number(v):n):p);commit({...cfg,pts})}}
+{@body const insertPoint=()=>{if(cfg.pts.length>=7)return;const i=Math.min(selected,cfg.pts.length-2),a=cfg.pts[i],b=cfg.pts[i+1];commit({...cfg,pts:[...cfg.pts.slice(0,i+1),[(a[0]+b[0])/2,(a[1]+b[1])/2],...cfg.pts.slice(i+1)]});setSelected(i+1)}}
+{@body const removePoint=()=>{if(selected<=0||selected>=cfg.pts.length-1)return;commit({...cfg,pts:cfg.pts.filter((p,i)=>i!==selected)});setSelected(Math.max(0,selected-1))}}
+{@body const findCandidates=()=>{if(selected<=0||selected>=cfg.pts.length-1)return;const pool=[[1.5,0.3],[1.5,1.4],[2,0],[0.8,1.4],[2.8,2.4],[1.8,2.4],[0.4,2.8],[3.4,-0.6],[2,-1],[3.6,1.8],[chosen[0]-0.6,chosen[1]],[chosen[0],chosen[1]+0.8]];const rows=pool.map((p,i)=>{const test={...cfg,pts:cfg.pts.map((q,k)=>k===selected?p:q)},ss=sample(test),cc=ss.filter(q=>q.ok).map(q=>q.clear);return {id:i,x:p[0],y:p[1],bad:ss.filter(q=>q.bad).length,clear:cc.length?Math.min(...cc):-99}});setCandidates(rows.sort((a,b)=>a.bad-b.bad||b.clear-a.clear).slice(0,3))}}
+{@body const applyCandidate=(p)=>commit({...cfg,pts:cfg.pts.map((q,i)=>i===selected?[p.x,p.y]:q)})}
+{@body const span=Math.max(4.8,cfg.l1+cfg.l2+0.4,...cfg.pts.flat().map(v=>Math.abs(v)+0.3),Math.abs(cfg.ox)+cfg.r+0.3,Math.abs(cfg.oy)+cfg.r+0.3)}
+{@body const scale=140/span}
+{@body const sx=(x)=>180+x*scale}
+{@body const sy=(y)=>163-y*scale}
+{@body const ticks=[-4,-2,0,2,4]}
+{@body const color=(p)=>!p.ok?"#b91c1c":p.collision?"#e54b4b":p.singular?"#d18b12":"#168f86"}
+{@body const fmt=(v,n=2)=>Number.isFinite(v)?v.toFixed(n):"—"}
+{@body const angleValues=samples.filter(p=>p.ok).flatMap(p=>[p.q1*180/Math.PI,p.q2*180/Math.PI])}
+{@body const amin=angleValues.length?Math.floor((Math.min(...angleValues)-10)/30)*30:-180}
+{@body const amax=angleValues.length?Math.ceil((Math.max(...angleValues)+10)/30)*30:180}
+{@body const cmin=minimum===null?-0.5:Math.min(-0.1,Math.floor(minimum*10)/10)}
+{@body const cmax=clearValues.length?Math.max(0.2,Math.ceil(Math.max(...clearValues)*10)/10):1}
+{@body const tx=(i)=>38+i/(samples.length-1)*292}
+{@body const ay=(r)=>105-(r*180/Math.PI-amin)/(amax-amin)*78}
+{@body const cy=(d)=>210-(d-cmin)/(cmax-cmin)*58}
+
+<column gap={3}>
+<row gap={2} wrap align="center">
+<select label="Scenario" value={cfg.scene} onChange={loadScene} options={presets}/>
+<button onClick={()=>loadScene(cfg.scene)}>Reset</button>
+<button disabled={history.length===0} onClick={undo}>Undo {history.length}/5</button>
+</row>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap gap={2}>
+<title size="sm">Workspace</title>
+<badge>{badCount===0?"All samples clear":badCount+" flagged"} · {samples.length} frames</badge>
+</row>
+<svg viewBox="0 0 360 326">
+<rect x={5} y={5} width={350} height={312} rx={12} fill="#f8fafc" stroke="#cbd5e1"/>
+<circle cx={180} cy={163} r={(cfg.l1+cfg.l2)*scale} fill="#e6f1fb" stroke="#9bbfe0" stroke-width={1}/>
+<circle cx={180} cy={163} r={Math.abs(cfg.l1-cfg.l2)*scale} fill="#f8fafc" stroke="#9bbfe0" stroke-width={1}/>
+{#each ticks as tick}
+<line x1={sx(tick)} y1={18} x2={sx(tick)} y2={307} stroke="#dbe3eb" stroke-width={0.6}/>
+<line x1={18} y1={sy(tick)} x2={342} y2={sy(tick)} stroke="#dbe3eb" stroke-width={0.6}/>
+{#if tick!==0}
+<svg-text x={sx(tick)} y={178} text-anchor="middle" font-size={9} fill="#64748b">{tick}</svg-text>
+<svg-text x={168} y={sy(tick)+3} text-anchor="end" font-size={9} fill="#64748b">{tick}</svg-text>
+{/if}
+{/each}
+<line x1={18} y1={163} x2={344} y2={163} stroke="#94a3b8" stroke-width={1}/>
+<line x1={180} y1={307} x2={180} y2={18} stroke="#94a3b8" stroke-width={1}/>
+<polygon points="344,163 338,160 338,166" fill="#64748b"/>
+<polygon points="180,18 177,24 183,24" fill="#64748b"/>
+<svg-text x={334} y={155} font-size={10} fill="#475569">x</svg-text>
+<svg-text x={188} y={26} font-size={10} fill="#475569">y / m</svg-text>
+<circle cx={sx(cfg.ox)} cy={sy(cfg.oy)} r={(cfg.r+0.045)*scale} fill="#fee2e2" opacity={0.8}/>
+<circle cx={sx(cfg.ox)} cy={sy(cfg.oy)} r={cfg.r*scale} fill="#fecaca" stroke="#d14d4d" stroke-width={1.5}/>
+<line x1={sx(cfg.ox)-3} y1={sy(cfg.oy)} x2={sx(cfg.ox)+3} y2={sy(cfg.oy)} stroke="#b91c1c"/>
+<line x1={sx(cfg.ox)} y1={sy(cfg.oy)-3} x2={sx(cfg.ox)} y2={sy(cfg.oy)+3} stroke="#b91c1c"/>
+{#each samples as p,i}
+{#if i>0}
+<line x1={sx(samples[i-1].x)} y1={sy(samples[i-1].y)} x2={sx(p.x)} y2={sy(p.y)} stroke={color(p.bad?p:samples[i-1])} stroke-width={3} opacity={0.85} onClick={()=>setFrame(i)}/>
+{/if}
+{/each}
+{#if alternate.ok}
+<polyline points={sx(0)+","+sy(0)+" "+sx(alternate.ex)+","+sy(alternate.ey)+" "+sx(alternate.x)+","+sy(alternate.y)} fill="none" stroke="#8998ac" stroke-width={3} opacity={0.55}/>
+<circle cx={sx(alternate.ex)} cy={sy(alternate.ey)} r={4} fill="#f8fafc" stroke="#8998ac" stroke-width={1.5}/>
+{/if}
+{#if current.ok}
+<line x1={180} y1={163} x2={sx(current.ex)} y2={sy(current.ey)} stroke={current.d1<=0?"#dc4545":"#245db1"} stroke-width={6}/>
+<line x1={sx(current.ex)} y1={sy(current.ey)} x2={sx(current.x)} y2={sy(current.y)} stroke={current.d2<=0?"#dc4545":"#4389d2"} stroke-width={5}/>
+<circle cx={sx(current.ex)} cy={sy(current.ey)} r={5} fill="#ffffff" stroke="#245db1" stroke-width={2}/>
+{/if}
+<rect x={sx(cfg.pts[cfg.pts.length-1][0])-7} y={sy(cfg.pts[cfg.pts.length-1][1])-7} width={14} height={14} rx={2} fill="#ddd6fe" stroke="#7c5cb9" stroke-width={1.5}/>
+{#each cfg.pts as p,i}
+<circle cx={sx(p[0])} cy={sy(p[1])} r={selected===i?10:8} fill={selected===i?"#fef3c7":"#ffffff"} stroke={selected===i?"#c28a14":"#526d89"} stroke-width={selected===i?2:1.5} onClick={()=>{setSelected(i);setFrame(i*24)}}/>
+<svg-text x={sx(p[0])} y={sy(p[1])+3} text-anchor="middle" font-size={9} fill="#24364b" onClick={()=>{setSelected(i);setFrame(i*24)}}>{i}</svg-text>
+{/each}
+<circle cx={180} cy={163} r={6} fill="#334155" stroke="#ffffff" stroke-width={2}/>
+{#if current.ok}
+<circle cx={sx(current.x)} cy={sy(current.y)} r={4} fill="#0f766e" stroke="#ffffff" stroke-width={1.5}/>
+{:else}
+<line x1={sx(current.x)-5} y1={sy(current.y)-5} x2={sx(current.x)+5} y2={sy(current.y)+5} stroke="#b91c1c" stroke-width={2}/>
+<line x1={sx(current.x)-5} y1={sy(current.y)+5} x2={sx(current.x)+5} y2={sy(current.y)-5} stroke="#b91c1c" stroke-width={2}/>
+{/if}
+</svg>
+<caption>Blue ring = reach · Blue arm = active · Gray = alternate<br/>Green = clear · Red = blocked · Orange = near singular · Purple = target</caption>
+<row gap={2} wrap>
+<button disabled={activeIndex===0} onClick={()=>setFrame(activeIndex-1)}>Previous</button>
+<button disabled={activeIndex===samples.length-1} onClick={()=>setFrame(activeIndex+1)}>Next</button>
+<button disabled={firstBad<0} onClick={()=>setFrame(firstBad)}>First issue</button>
+</row>
+<slider label={"Frame "+activeIndex+" / "+(samples.length-1)+" · "+current.reason} min={0} max={samples.length-1} step={1} value={activeIndex} onChange={setFrame}/>
+<row gap={3} wrap>
+<text>θ₁ **{current.ok?fmt(current.q1*180/Math.PI,1)+"°":"—"}**</text>
+<text>θ₂ **{current.ok?fmt(current.q2*180/Math.PI,1)+"°":"—"}**</text>
+<text>Clearance **{fmt(current.clear)} m**</text>
+</row>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<row justify="between" align="center">
+<title size="sm">Waypoints</title>
+<badge>{cfg.pts.length}/7 points</badge>
+</row>
+<select label="Select a waypoint on the plot" options={pointOptions} value={selected} onChange={(v)=>{setSelected(Number(v));setFrame(Number(v)*24);setCandidates([])}}/>
+<slider label={"X · "+fmt(chosen[0])+" m"} min={-4.8} max={4.8} step={0.05} value={chosen[0]} onChange={(v)=>updatePoint(0,v)}/>
+<slider label={"Y · "+fmt(chosen[1])+" m"} min={-4.8} max={4.8} step={0.05} value={chosen[1]} onChange={(v)=>updatePoint(1,v)}/>
+<row gap={2} wrap>
+<button disabled={cfg.pts.length>=7} onClick={insertPoint}>Insert midpoint</button>
+<button disabled={selected===0||selected===cfg.pts.length-1} onClick={removePoint}>Remove point</button>
+<button disabled={selected===0||selected===cfg.pts.length-1} onClick={findCandidates}>Try detours</button>
+</row>
+{#if selected===0||selected===cfg.pts.length-1}
+<caption>Endpoints stay fixed. Select an interior point to edit or remove it. Inserting at the end splits the last segment.</caption>
+{/if}
+{#if candidates.length>0}
+<column gap={2}>
+<caption>Replace P{selected} and rank results by flagged frames, then minimum clearance.</caption>
+{#each candidates as c}
+<row key={c.id} justify="between" align="center" gap={2}>
+<column gap={0}>
+<text>({fmt(c.x)}, {fmt(c.y)})</text>
+<caption>{c.bad===0?"All samples clear":c.bad+" flagged"} · Min {fmt(c.clear)} m</caption>
+</column>
+<button onClick={()=>applyCandidate(c)}>Apply</button>
+</row>
+{/each}
+</column>
+{/if}
+<divider/>
+<select label="Elbow / sign of θ₂" options={[{label:"Positive · θ₂ ≥ 0",value:1},{label:"Negative · θ₂ ≤ 0",value:-1}]} value={cfg.elbow} onChange={(v)=>commit({...cfg,elbow:Number(v)})}/>
+<select label="Interpolation" options={[{label:"Cartesian path → IK per frame",value:"cart"},{label:"Joint angles → FK per frame",value:"joint"}]} value={cfg.mode} onChange={(v)=>commit({...cfg,mode:v})}/>
+{#if cfg.mode==="cart"}
+<caption>The tip follows straight segments. Each frame uses inverse kinematics with a fixed elbow configuration.</caption>
+{:else}
+<caption>After solving both endpoints, θ₁ follows the shortest arc. The tip usually follows a curve. An unreachable endpoint invalidates the segment.</caption>
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" gap={2}>
+<title size="sm">Arm and obstacle</title>
+<button onClick={()=>setSettings(v=>!v)}>{settings?"Close":"Edit"}</button>
+</row>
+<caption>L₁ {fmt(cfg.l1)} / L₂ {fmt(cfg.l2)} m · Obstacle radius {fmt(cfg.r)} m</caption>
+{#if settings}
+<slider label={"L₁ · "+fmt(cfg.l1)+" m"} min={0.6} max={3.2} step={0.05} value={cfg.l1} onChange={(v)=>commit({...cfg,l1:Number(v)})}/>
+<slider label={"L₂ · "+fmt(cfg.l2)+" m"} min={0.6} max={3.2} step={0.05} value={cfg.l2} onChange={(v)=>commit({...cfg,l2:Number(v)})}/>
+<slider label={"Obstacle X · "+fmt(cfg.ox)+" m"} min={-4} max={4} step={0.05} value={cfg.ox} onChange={(v)=>commit({...cfg,ox:Number(v)})}/>
+<slider label={"Obstacle Y · "+fmt(cfg.oy)+" m"} min={-4} max={4} step={0.05} value={cfg.oy} onChange={(v)=>commit({...cfg,oy:Number(v)})}/>
+<slider label={"Radius · "+fmt(cfg.r)+" m"} min={0.1} max={1} step={0.025} value={cfg.r} onChange={(v)=>commit({...cfg,r:Number(v)})}/>
+<caption>Link radius is fixed at 0.045 m. Edits recompute the path and return to frame 0.</caption>
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap gap={2}>
+<title size="sm">Diagnostics</title>
+<badge>Min clearance {fmt(minimum)} m</badge>
+</row>
+<row gap={2} wrap>
+<badge>Out of reach {unreachable}</badge>
+<badge>Collision {collisions}</badge>
+<badge>Near singular {singularities}</badge>
+</row>
+<svg viewBox="0 0 360 238">
+<rect x={38} y={27} width={292} height={78} fill="#f8fafc" stroke="#d5dee8"/>
+<rect x={38} y={152} width={292} height={58} fill="#f8fafc" stroke="#d5dee8"/>
+<svg-text x={38} y={15} font-size={11} fill="#245db1">θ₁ blue</svg-text>
+<svg-text x={104} y={15} font-size={11} fill="#9163bb">θ₂ purple / °</svg-text>
+<svg-text x={330} y={15} text-anchor="end" font-size={10} fill="#64748b">Current frame {activeIndex}</svg-text>
+<svg-text x={32} y={31} text-anchor="end" font-size={9} fill="#64748b">{amax}</svg-text>
+<svg-text x={32} y={105} text-anchor="end" font-size={9} fill="#64748b">{amin}</svg-text>
+<svg-text x={38} y={138} font-size={11} fill="#0f766e">Min clearance / m</svg-text>
+<svg-text x={32} y={156} text-anchor="end" font-size={9} fill="#64748b">{fmt(cmax,1)}</svg-text>
+<svg-text x={32} y={211} text-anchor="end" font-size={9} fill="#64748b">{fmt(cmin,1)}</svg-text>
+<line x1={38} y1={cy(0)} x2={330} y2={cy(0)} stroke="#d34e4e" stroke-width={1}/>
+<svg-text x={334} y={cy(0)+3} font-size={9} fill="#b91c1c">0</svg-text>
+{#each samples as p,i}
+{#if i>0&&p.ok&&samples[i-1].ok}
+<line x1={tx(i-1)} y1={ay(samples[i-1].q1)} x2={tx(i)} y2={ay(p.q1)} stroke="#245db1" stroke-width={1.8}/>
+<line x1={tx(i-1)} y1={ay(samples[i-1].q2)} x2={tx(i)} y2={ay(p.q2)} stroke="#9163bb" stroke-width={1.8}/>
+<line x1={tx(i-1)} y1={cy(samples[i-1].clear)} x2={tx(i)} y2={cy(p.clear)} stroke={p.clear<=0?"#dc4545":"#168f86"} stroke-width={2}/>
+{/if}
+{#if p.bad}
+<circle cx={tx(i)} cy={117} r={2} fill={color(p)} onClick={()=>setFrame(i)}/>
+{/if}
+{/each}
+<line x1={tx(activeIndex)} y1={24} x2={tx(activeIndex)} y2={213} stroke="#334155" stroke-width={1} opacity={0.65}/>
+{#if current.ok}
+<circle cx={tx(activeIndex)} cy={ay(current.q1)} r={3.2} fill="#245db1" stroke="#ffffff" stroke-width={1}/>
+<circle cx={tx(activeIndex)} cy={ay(current.q2)} r={3.2} fill="#9163bb" stroke="#ffffff" stroke-width={1}/>
+<circle cx={tx(activeIndex)} cy={cy(current.clear)} r={3.2} fill={current.clear<=0?"#dc4545":"#168f86"} stroke="#ffffff" stroke-width={1}/>
+{/if}
+{#each cfg.pts as p,i}
+<line x1={tx(i*24)} y1={211} x2={tx(i*24)} y2={216} stroke="#64748b"/>
+<svg-text x={tx(i*24)} y={230} text-anchor="middle" font-size={10} fill="#64748b" onClick={()=>{setFrame(i*24);setSelected(i)}}>P{i}</svg-text>
+{/each}
+</svg>
+<caption>The horizontal axis counts frames. Select a flagged point to inspect it. Gaps indicate missing solutions.</caption>
+<row gap={2} wrap>
+<button disabled={activeIndex===0} onClick={()=>setFrame(0)}>First</button>
+<button disabled={!samples.some((p,i)=>i>activeIndex&&p.bad)} onClick={()=>{const i=samples.findIndex((p,k)=>k>activeIndex&&p.bad);if(i>=0)setFrame(i)}}>Next issue</button>
+<button disabled={activeIndex===samples.length-1} onClick={()=>setFrame(samples.length-1)}>Last</button>
+</row>
+<divider/>
+<text>Segment {current.segment+1} · Progress {fmt(current.u*100,0)}%</text>
+<text>Tip ({fmt(current.x)}, {fmt(current.y)}) m</text>
+{#if current.ok}
+<text>Link 1 clearance {fmt(current.d1,3)} m · Link 2 clearance {fmt(current.d2,3)} m</text>
+{:else}
+<text>No real solution for this frame. Clearance and joint angles are unavailable.</text>
+{/if}
+<caption>Each segment has 24 steps. Clearance equals the shortest distance from the obstacle center to a link minus both radii. Zero or less means collision. A sine magnitude below 0.045 for θ₂ indicates a near singularity. Clear samples cannot guarantee clearance between frames.</caption>
+</column>
+</card>
+</column>

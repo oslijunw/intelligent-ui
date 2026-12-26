@@ -2,70 +2,52 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md)
 
-Intelligent UI es un SDK para navegadores que muestra respuestas de modelos con Markdown, fórmulas, tablas, SVG y controles interactivos. Puedes mover un deslizador mientras sigues recibiendo la respuesta. Cada mensaje conserva su propio estado. El SDK incluye un compilador de DIL, 72 componentes, un entorno de ejecución aislado en un Worker y un entorno aislado para AppBlock.
+**Permite que el lector interactúe con la respuesta mientras la IA la genera.**
 
-[Descargar v0.1.0 con ejemplos](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [Notas de la versión](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0)
+Intelligent UI es un SDK para aplicaciones de chat en el navegador. El modelo envía Markdown y componentes interactivos en un mismo flujo de texto. El lector puede cambiar valores, explorar gráficos y comparar escenarios mientras lee.
 
-## Ejemplos interactivos
+[Descargar v0.1.0 con ejemplos](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [Notas de la versión](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0) · TypeScript · ES Modules · [License](LICENSE)
 
-Los ocho ejemplos usan DIL nativo y datos simulados. Las capturas muestran la interfaz en chino simplificado. Selecciona un título para ver el código DIL o una imagen para ampliarla.
+[Inicio rápido](#quick-start) · [Flujo de texto](#stream) · [Ejemplos](#gallery) · [Componentes](#components) · [Integración](#integration)
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong><a href="examples/district.dil">Manzanas escalonadas</a></strong><br>
-      Modifica los edificios y compara propuestas<br>
-      <a href=".github/screenshots/district.png"><img src=".github/screenshots/district.png" alt="Manzanas escalonadas" width="100%"></a>
+      <strong><a href="examples/en/district.dil">Manzanas escalonadas</a></strong><br>
+      Añade una planta y observa cómo cambia la edificabilidad.<br>
+      <a href=".github/screenshots/en/district.png"><img src=".github/screenshots/en/district.png" alt="Manzanas escalonadas" width="100%"></a>
     </td>
     <td width="50%" valign="top">
-      <strong><a href="examples/transit.dil">Tránsitos de exoplanetas</a></strong><br>
-      Ajusta una curva de luz a las observaciones<br>
-      <a href=".github/screenshots/transit.png"><img src=".github/screenshots/transit.png" alt="Tránsitos de exoplanetas" width="100%"></a>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong><a href="examples/waves.dil">Interferencia de dos ondas</a></strong><br>
-      Mueve la sonda y ajusta la diferencia de fase<br>
-      <a href=".github/screenshots/waves.png"><img src=".github/screenshots/waves.png" alt="Interferencia de dos ondas" width="100%"></a>
-    </td>
-    <td width="50%" valign="top">
-      <strong><a href="examples/microgrid.dil">Microrred de una isla</a></strong><br>
-      Compara estrategias de almacenamiento durante 24 horas<br>
-      <a href=".github/screenshots/microgrid.png"><img src=".github/screenshots/microgrid.png" alt="Microrred de una isla" width="100%"></a>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong><a href="examples/delivery.dil">Reparto urbano</a></strong><br>
-      Cierra un almacén y reasigna los pedidos<br>
-      <a href=".github/screenshots/delivery.png"><img src=".github/screenshots/delivery.png" alt="Reparto urbano" width="100%"></a>
-    </td>
-    <td width="50%" valign="top">
-      <strong><a href="examples/arm.dil">Brazo robótico de dos eslabones</a></strong><br>
-      Detecta colisiones y prueba un desvío<br>
-      <a href=".github/screenshots/arm.png"><img src=".github/screenshots/arm.png" alt="Brazo robótico de dos eslabones" width="100%"></a>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong><a href="examples/metro.dil">Horario del metro</a></strong><br>
-      Compara estrategias para recuperar el tiempo perdido<br>
-      <a href=".github/screenshots/metro.png"><img src=".github/screenshots/metro.png" alt="Horario del metro" width="100%"></a>
-    </td>
-    <td width="50%" valign="top">
-      <strong><a href="examples/factory.dil">Línea de producción</a></strong><br>
-      Planifica la producción en 12 rondas<br>
-      <a href=".github/screenshots/factory.png"><img src=".github/screenshots/factory.png" alt="Línea de producción" width="100%"></a>
+      <strong><a href="examples/en/transit.dil">Tránsitos de exoplanetas</a></strong><br>
+      Mueve el control de tiempo para ver la posición del planeta y el residuo del ajuste.<br>
+      <a href=".github/screenshots/en/transit.png"><img src=".github/screenshots/en/transit.png" alt="Tránsitos de exoplanetas" width="100%"></a>
     </td>
   </tr>
 </table>
 
-## Uso en el navegador
+Ambos ejemplos usan DIL nativo. Selecciona el título para ver el código o la imagen para ampliarla.
+
+## ¿Cuándo usar Intelligent UI?
+
+Alguien pide un presupuesto de viaje para ocho personas. ¿Qué ocurre si el grupo crece a diez?
+
+| Formato | Qué puede hacer el lector | Qué implementa la aplicación |
+| --- | --- | --- |
+| Markdown | Consultar una tabla de costes. | Mostrar el texto y la tabla. |
+| HTML y JS generados | Cambiar el número de viajeros si la página lo permite. | Aislar el código, gestionar su ciclo de vida y devolver el estado al chat. |
+| Intelligent UI | Mover el deslizador y ver el nuevo total sin otra llamada al modelo. | Montar una vista por mensaje y decidir qué estados guardar y qué acciones permitir. |
+
+<a name="quick-start"></a>
+
+## Prueba sin modelo
 
 Usa la carpeta `dist/` incluida en el ZIP. Para compilar desde el código fuente, ejecuta `npm ci` y después `npm run build` con Node.js 20 o posterior. Sirve los archivos desde la ruta `/dist/` de tu sitio. El ejemplo calcula el total a razón de ¥29 por persona.
 
+Guarda este código como `index.html` junto a `dist/` y sirve la carpeta por HTTP. Al pasar de 8 a 10 personas, el total cambia de ¥232 a ¥290.
+
 ```html
+<!doctype html>
+<meta charset="utf-8">
 <div id="answer"></div>
 <script src="/dist/intelligent-ui.js"></script>
 <script>
@@ -82,16 +64,26 @@ Usa la carpeta `dist/` incluida en el ZIP. Para compilar desde el código fuente
 </script>
 ```
 
-## Mostrar una respuesta en tiempo real con módulos ES
+## Cómo funciona
 
-Esta versión está disponible en GitHub Releases y aún no se ha publicado en npm. Ejecuta `npm pack` en el repositorio del SDK e instala el archivo generado desde el directorio de tu aplicación.
+DIL describe componentes, estados con nombre y expresiones dentro del mensaje. El texto entre acentos graves es la salida del modelo. El JavaScript que lo rodea pertenece a tu aplicación.
 
-```sh
-npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz
+```mermaid
+flowchart LR
+  A["Texto del modelo"] --> B["Compilador incremental"]
+  B --> C["Contenido estático"] --> E["Vista del mensaje"]
+  B --> D["Worker aislado"] --> E
+  E --> F["Acción del usuario"] --> D
 ```
 
+<a name="stream"></a>
+
+## Conecta el modelo y recibe la respuesta
+
+Añade el [prompt de DIL](prompts/intelligent-ui.md) a las instrucciones del modelo y pide una calculadora de costes con número de viajeros variable. Pasa al módulo ES un iterable asíncrono con fragmentos de texto decodificados. Guarda la clave de API en el servidor.
+
 ```js
-import { mount } from '@nousagent/intelligent-ui';
+import { mount } from '/dist/intelligent-ui.esm.js';
 
 export async function showReply(element, id, chunks) {
   const view = mount(element);
@@ -107,9 +99,140 @@ export async function showReply(element, id, chunks) {
 
 En cada llamada a `update`, pasa todo el texto recibido hasta ese momento. Usa la misma instancia y el mismo ID de mensaje para toda la respuesta. Al terminar, llama a `update` una última vez con `streaming: false`. Cuando retires el mensaje, llama a `view.destroy()`.
 
-Añade el [prompt de DIL](prompts/intelligent-ui.md) a las instrucciones del modelo. Tu aplicación elige el modelo y el transporte. Para recuperar las interacciones al recargar la página, guarda el estado con nombre mediante `onStateChange` y pásalo como `initialState` al montar la vista.
+| Contenido recibido | Resultado |
+| --- | --- |
+| Párrafo completo | El lector ya puede leerlo. |
+| Componente incompleto | Se ocultan las etiquetas pendientes. |
+| Deslizador y declaración de estado completos | Se puede ajustar el valor mientras llegan los párrafos siguientes. |
 
-## Puntos de entrada y documentación
+<a name="gallery"></a>
+
+## Más ejemplos interactivos
+
+Estos seis ejemplos y los dos anteriores usan datos simulados. Consulta el [código en inglés](examples/en). El ZIP de v0.1.0 contiene los originales en chino.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/waves.dil">Interferencia de dos ondas</a></strong><br>
+      Mueve la sonda y ajusta la diferencia de fase<br>
+      <a href=".github/screenshots/en/waves.png"><img src=".github/screenshots/en/waves.png" alt="Interferencia de dos ondas" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/microgrid.dil">Microrred de una isla</a></strong><br>
+      Compara estrategias de almacenamiento durante 24 horas<br>
+      <a href=".github/screenshots/en/microgrid.png"><img src=".github/screenshots/en/microgrid.png" alt="Microrred de una isla" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/delivery.dil">Reparto urbano</a></strong><br>
+      Cierra un almacén y reasigna los pedidos<br>
+      <a href=".github/screenshots/en/delivery.png"><img src=".github/screenshots/en/delivery.png" alt="Reparto urbano" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/arm.dil">Brazo robótico de dos eslabones</a></strong><br>
+      Detecta colisiones y prueba un desvío<br>
+      <a href=".github/screenshots/en/arm.png"><img src=".github/screenshots/en/arm.png" alt="Brazo robótico de dos eslabones" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/metro.dil">Horario del metro</a></strong><br>
+      Compara estrategias para recuperar el tiempo perdido<br>
+      <a href=".github/screenshots/en/metro.png"><img src=".github/screenshots/en/metro.png" alt="Horario del metro" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/factory.dil">Línea de producción</a></strong><br>
+      Planifica la producción en 12 rondas<br>
+      <a href=".github/screenshots/en/factory.png"><img src=".github/screenshots/en/factory.png" alt="Línea de producción" width="100%"></a>
+    </td>
+  </tr>
+</table>
+
+<a name="components"></a>
+
+## Componentes nativos
+
+Hay 72 nombres registrados, incluidas las primitivas SVG y las etiquetas HTML compatibles. Consulta el [catálogo](src/catalog.ts).
+
+- **Diseño**  `box` `column` `row` `grid` `grid-item` `card` `divider` `spacer` `text` `caption` `label` `bold` `code` `pre` `title` `icon` `badge` `link` `spinner`
+- **Entradas**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `form`
+- **Datos**  `table` `table-row` `table-cell` `list` `list-item` `progress` `chart` `pie-chart`
+- **Gráficos**  `svg` `g` `rect` `circle` `ellipse` `line` `path` `polyline` `polygon` `svg-text` `tspan`
+- **Medios y fórmulas**  `image` `math` `audio` `video`
+- **Extensiones**  `app` `AppBlock`
+- **HTML**  `div` `span` `p` `b` `strong` `i` `em` `small` `sub` `sup` `br` `hr` `img` `a` `ul` `ol` `li`
+
+<a name="integration"></a>
+
+## Guardar y restaurar el estado
+
+Este ejemplo guarda instantáneas en memoria entre montajes. Para recuperarlas al recargar, guárdalas por usuario, conversación y mensaje y léelas antes de montar la vista.
+
+```js
+import { mount } from '/dist/intelligent-ui.esm.js';
+
+const snapshots = new Map();
+
+export function restoreMessage(element, messageId, text) {
+  const view = mount(element, {
+    initialState: snapshots.get(messageId),
+    onStateChange({ state, signal }) {
+      if (!signal.aborted) snapshots.set(messageId, state);
+    }
+  });
+  view.update({ messageId, text, streaming: false });
+  return view;
+}
+```
+
+Solo se restaura el estado con nombre. El límite inicial es de 32 KiB. Guarda el historial explícitamente para poder deshacer cambios.
+
+## Opciones de extensión
+
+Usa DIL nativo para controles, gráficos y cálculos. Registra `renderers` o `apps` de confianza para tus componentes. `AppBlock` ejecuta HTML, CSS y JavaScript en un iframe aislado. Desactívalo con `appBlocks: false`.
+
+## Carga y aislamiento
+
+| Archivo del navegador | Bytes originales | Bytes con gzip -9 |
+| --- | --- | --- |
+| `intelligent-ui-loader.js` | 4,878 | 2,499 |
+| `intelligent-ui.js` | 1,076,284 | 476,453 |
+
+Mediciones locales de la versión v0.1.0. Usa `inspectSource` con el texto acumulado. Conserva tu renderizador para Markdown y carga el SDK completo cuando aparezcan fórmulas o DIL.
+
+```js
+import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
+
+const runtime = createLoader(() => import('/dist/intelligent-ui.esm.js'));
+
+export async function sdkFor(text) {
+  if (inspectSource(text).kind === 'markdown') return null;
+  return runtime.load();
+}
+```
+
+Trata la salida del modelo como datos no fiables. Comprueba los permisos en `onAction` antes de abrir enlaces o modificar datos. Prueba los iframe y Workers con tu CSP. Si el aislamiento falla, usa `mode: 'fallback'`.
+
+## Preguntas frecuentes
+
+**¿Necesito un modelo concreto?**<br>
+El SDK recibe texto. Prueba tus propias solicitudes con un modelo que siga las instrucciones DIL.
+
+**¿Necesito un framework?**<br>
+Puedes montar la vista en un elemento DOM. Si usas un framework, llama a `destroy()` al desmontar.
+
+**¿Puedo instalarlo desde npm?**<br>
+Usa el ZIP de la versión o genera un paquete local desde el repositorio.
+
+## Paquete local y API
+
+Esta versión está disponible en GitHub Releases y aún no se ha publicado en npm. Ejecuta `npm pack` en el repositorio del SDK e instala el archivo generado desde el directorio de tu aplicación.
+
+```sh
+npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz
+```
 
 | Punto de entrada | Uso |
 | --- | --- |
@@ -123,15 +246,19 @@ Añade el [prompt de DIL](prompts/intelligent-ui.md) a las instrucciones del mod
 
 [DIL y API del navegador](docs/reference.md) · [Estado y archivos adjuntos](docs/host.md) · [Aislamiento y seguridad](docs/security.md)
 
-## Desarrollo y pruebas
+<details>
+<summary>Ver comandos de compilación y verificación</summary>
 
 ```sh
+npm ci
 npm run typecheck
 npm test
 npm pack --dry-run
 ```
 
 El comando de pruebas compila primero el SDK. Vitest, jsdom y un entorno de pruebas para Workers verifican la recepción progresiva de texto, las interacciones, la recuperación del estado, los recursos multimedia y la comunicación con el entorno aislado. La compilación escribe en `.cache/` y `dist/` dentro del repositorio.
+
+</details>
 
 ## Créditos y licencias
 
