@@ -1,0 +1,353 @@
+## 地铁调度推演台
+{@body const [events,setEvents]=DIL.useState([{id:1,type:"dwell",train:2,station:3,sec:180,start:0,end:0,cap:100},{id:2,type:"speed",train:0,station:4,sec:0,start:900,end:1800,cap:55}])}
+{@body const [history,setHistory]=DIL.useState([])}
+{@body const [nextId,setNextId]=DIL.useState(3)}
+{@body const [headway,setHeadway]=DIL.useState(180)}
+{@body const [strategy,setStrategy]=DIL.useState("recover")}
+{@body const [selectedTrain,setSelectedTrain]=DIL.useState(2)}
+{@body const [selectedStation,setSelectedStation]=DIL.useState(3)}
+{@body const [probeSeconds,setProbeSeconds]=DIL.useState(1200)}
+{@body const [viewMode,setViewMode]=DIL.useState("all")}
+{@body const [showBefore,setShowBefore]=DIL.useState(false)}
+{@body const [showPositions,setShowPositions]=DIL.useState(false)}
+{@body const [showMatrix,setShowMatrix]=DIL.useState(false)}
+{@body const [showEditor,setShowEditor]=DIL.useState(false)}
+{@body const [showRules,setShowRules]=DIL.useState(false)}
+{@body const [draftType,setDraftType]=DIL.useState("dwell")}
+{@body const [draftTrain,setDraftTrain]=DIL.useState(4)}
+{@body const [draftStation,setDraftStation]=DIL.useState(3)}
+{@body const [draftSeconds,setDraftSeconds]=DIL.useState(180)}
+{@body const [draftStart,setDraftStart]=DIL.useState(900)}
+{@body const [draftDuration,setDraftDuration]=DIL.useState(900)}
+{@body const [draftCap,setDraftCap]=DIL.useState(55)}
+{@body const stations=["青禾","云桥","文苑","中心","东港","科创","新城","临江"]}
+{@body const runs=[105,125,115,135,110,120,130]}
+{@body const passengers=[0,70,95,130,110,150,170,220]}
+{@body const trainOptions=Array.from({length:12},(_,i)=>({label:"T"+String(i+1).padStart(2,"0"),value:i}))}
+{@body const stationOptions=stations.map((s,i)=>({label:s,value:i}))}
+{@body const segmentOptions=stations.slice(0,7).map((s,i)=>({label:s+" → "+stations[i+1],value:i}))}
+{@body const trainName=i=>"T"+String(i+1).padStart(2,"0")}
+{@body const clock=t=>{const s=Math.max(0,Math.round(t));return String(8+Math.floor(s/3600)).padStart(2,"0")+":"+String(Math.floor(s%3600/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0")}}
+{@body const minute=t=>clock(t).slice(0,5)}
+{@body const signed=n=>(n>0?"+":"")+n.toFixed(1)}
+{@body const travel=(start,segment,fast,items)=>{let t=start;let remaining=runs[segment];const bounds=items.filter(e=>e.type==="speed"&&e.station===segment).flatMap(e=>[e.start,e.end]).filter(x=>x>start).sort((a,b)=>a-b);for(let k=0;k<20&&remaining>0.00001;k++){const cap=items.filter(e=>e.type==="speed"&&e.station===segment&&e.start<=t+0.00001&&e.end>t+0.00001).reduce((m,e)=>Math.min(m,e.cap/100),Infinity);const velocity=Math.min(fast?1.08:1,cap);const next=bounds.find(x=>x>t+0.00001);const span=next===undefined?Infinity:next-t;const needed=remaining/velocity;if(needed<=span){t+=needed;remaining=0}else{remaining-=span*velocity;t=next}}return t}}
+{@body const simulate=(items,mode,gap)=>{const trains=[];for(let i=0;i<12;i++){const cells=[];for(let s=0;s<8;s++){const prev=i>0?trains[i-1].cells:null;const pa=s===0?i*gap:cells[s-1].pd+runs[s-1];const pd=pa+(s===0||s===7?0:35);let a=s===0?pa:travel(cells[s-1].d,s-1,mode==="recover",items);const rawA=a;if(s>0&&prev)a=Math.max(a,prev[s].d+15);const added=items.filter(e=>e.type==="dwell"&&e.train===i&&e.station===s).reduce((sum,e)=>sum+e.sec,0);const normalDwell=s===0||s===7?0:35;const dwell=mode==="recover"?Math.max(20,normalDwell):normalDwell;let d=Math.max(pd,a+(normalDwell===0?0:dwell)+added);const ready=d;if(prev){d=Math.max(d,prev[s].d+90);if(s<7)d=Math.max(d,prev[s+1].a+15);if(s===0&&mode==="regulate")d=Math.max(d,prev[0].d+gap)}cells.push({pa,pd,a,d,added,hold:Math.max(0,d-ready),approach:Math.max(0,a-rawA),delay:Math.max(0,d-pd),arrivalDelay:Math.max(0,a-pa)})}trains.push({id:i,cells})}return trains}}
+{@body const before=simulate(events,"standard",headway)}
+{@body const after=simulate(events,strategy,headway)}
+{@body const metrics=trains=>{let max=0;let maxTrain=0;let maxStation=0;let passengerMinutes=0;let affected=0;let total=0;trains.forEach(t=>t.cells.forEach((c,s)=>{if(c.delay>max){max=c.delay;maxTrain=t.id;maxStation=s}if(s>0){passengerMinutes+=c.arrivalDelay/60*passengers[s];if(c.arrivalDelay>0.5)affected+=passengers[s]}if(s===7)total+=c.arrivalDelay/60}));return{max,maxTrain,maxStation,passengerMinutes,affected,total}}}
+{@body const beforeStats=metrics(before)}
+{@body const afterStats=metrics(after)}
+{@body const maxTime=Math.ceil((Math.max(...before.map(t=>t.cells[7].d),...after.map(t=>t.cells[7].d))+120)/60)*60}
+{@body const probe=Math.min(probeSeconds,maxTime)}
+{@body const selected=after[selectedTrain]}
+{@body const selectedBefore=before[selectedTrain]}
+{@body const windowStart=viewMode==="focus"?Math.max(0,Math.min(selected.cells[selectedStation].d-600,maxTime-1200)):0}
+{@body const windowEnd=viewMode==="focus"?Math.min(maxTime,windowStart+1200):maxTime}
+{@body const px=t=>62+(Math.max(windowStart,Math.min(windowEnd,t))-windowStart)/(windowEnd-windowStart)*302}
+{@body const py=s=>53+s*32}
+{@body const timeTicks=Array.from({length:6},(_,i)=>windowStart+(windowEnd-windowStart)*i/5)}
+{@body const makePath=(t,planned)=>t.cells.map((c,s)=>(s===0?"M":"L")+px(planned?c.pa:c.a)+","+py(s)+" L"+px(planned?c.pd:c.d)+","+py(s)).join(" ")}
+{@body const visiblePath=(t,planned)=>t.cells.some(c=>(planned?c.pd:c.d)>=windowStart&&(planned?c.pa:c.a)<=windowEnd)||((planned?t.cells[0].pa:t.cells[0].a)<windowStart&&(planned?t.cells[7].pd:t.cells[7].d)>windowEnd)}
+{@body const delayColor=seconds=>seconds<1?"#e5edf2":seconds<60?"#b7dfd5":seconds<180?"#f3ce7a":seconds<300?"#e89a61":"#cb5663"}
+{@body const position=(t,time)=>{if(time<t.cells[0].a)return{phase:"未发",x:0,text:"青禾待发"};for(let s=0;s<8;s++){const c=t.cells[s];if(time<=c.d)return{phase:"站内",x:s,text:stations[s]+"站内"};if(s<7&&time<t.cells[s+1].a){const ratio=(time-c.d)/Math.max(1,t.cells[s+1].a-c.d);return{phase:"运行",x:s+ratio,text:stations[s]+" → "+stations[s+1]}}}return{phase:"到达",x:7,text:"已到临江"}}}
+{@body const positions=after.map(t=>({id:t.id,...position(t,probe)}))}
+{@body const selectedPosition=positions[selectedTrain]}
+{@body const commitEvents=next=>{setHistory(prev=>[...prev.slice(-3),events]);setEvents(next)}}
+{@body const removeEvent=id=>commitEvents(events.filter(e=>e.id!==id))}
+{@body const undo=()=>{if(history.length){setEvents(history[history.length-1]);setHistory(prev=>prev.slice(0,-1))}}}
+{@body const addEvent=()=>{if(events.length>=8)return;commitEvents([...events,{id:nextId,type:draftType,train:Number(draftTrain),station:Math.min(Number(draftStation),draftType==="speed"?6:7),sec:Number(draftSeconds),start:Number(draftStart),end:Number(draftStart)+Number(draftDuration),cap:Number(draftCap)}]);setNextId(prev=>prev+1)}}
+{@body const preset=kind=>{const dwell={id:nextId,type:"dwell",train:2,station:3,sec:180,start:0,end:0,cap:100};const speed={id:nextId+1,type:"speed",train:0,station:4,sec:0,start:900,end:1800,cap:55};commitEvents(kind==="clear"?[]:kind==="dwell"?[dwell]:kind==="speed"?[speed]:[dwell,speed]);setNextId(prev=>prev+2);setSelectedTrain(2);setSelectedStation(3);setProbeSeconds(1200)}}
+{@body const locateMax=()=>{setSelectedTrain(afterStats.maxTrain);setSelectedStation(afterStats.maxStation);setProbeSeconds(after[afterStats.maxTrain].cells[afterStats.maxStation].d);setViewMode("focus")}}
+{@body const inspectCell=(i,s)=>{setSelectedTrain(i);setSelectedStation(s);setProbeSeconds(after[i].cells[s].d)}}
+{@body const reset=()=>{setEvents([{id:1,type:"dwell",train:2,station:3,sec:180,start:0,end:0,cap:100},{id:2,type:"speed",train:0,station:4,sec:0,start:900,end:1800,cap:55}]);setHistory([]);setNextId(3);setHeadway(180);setStrategy("recover");setSelectedTrain(2);setSelectedStation(3);setProbeSeconds(1200);setViewMode("all");setShowBefore(false);setShowPositions(false);setShowMatrix(false);setShowEditor(false);setShowRules(false);setDraftType("dwell");setDraftTrain(4);setDraftStation(3);setDraftSeconds(180);setDraftStart(900);setDraftDuration(900);setDraftCap(55)}}
+
+<column gap={3}>
+<caption>虚构教学 · 8 站 / 12 班同向列车 · 08:00 起算</caption>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">时间—车站运行图</title>
+<badge>{trainName(selectedTrain)} · {stations[selectedStation]}</badge>
+</row>
+<row gap={2} wrap>
+<button onClick={()=>preset("dwell")}>站停 +3 分</button>
+<button onClick={()=>preset("speed")}>区间限速</button>
+<button onClick={()=>preset("both")}>叠加演练</button>
+<button onClick={()=>preset("clear")}>无扰动</button>
+</row>
+<svg viewBox="0 0 380 309">
+<rect x={62} y={43} width={302} height={244} fill="#f5f7fa" rx={4}/>
+{#each timeTicks as tick,index}
+<line x1={px(tick)} y1={43} x2={px(tick)} y2={287} stroke="#dce2e9" stroke-width={1}/>
+<svg-text x={px(tick)} y={30} text-anchor={index===0?"start":index===5?"end":"middle"} font-size={10} fill="currentColor">{minute(tick)}</svg-text>
+{/each}
+{#each stations as station,s}
+<line x1={62} y1={py(s)} x2={364} y2={py(s)} stroke="#d6dfe7" stroke-width={1}/>
+<svg-text x={48} y={py(s)+4} text-anchor="end" font-size={12} fill="currentColor" onClick={()=>setSelectedStation(s)}>{station}</svg-text>
+{/each}
+{#each events as event,index}
+{#if event.type==="speed"&&event.end>=windowStart&&event.start<=windowEnd}
+<rect x={px(event.start)} y={py(event.station)+3} width={Math.max(2,px(event.end)-px(event.start))} height={26} fill="#f5b352" opacity={0.22} stroke="#b67a1f" stroke-width={1} onClick={()=>{setSelectedStation(event.station);setProbeSeconds(event.start);setShowEditor(true)}}/>
+{:else if event.type==="dwell"&&after[event.train].cells[event.station].d>=windowStart&&after[event.train].cells[event.station].a<=windowEnd}
+<rect x={px(after[event.train].cells[event.station].a)} y={py(event.station)-6} width={Math.max(5,px(after[event.train].cells[event.station].d)-px(after[event.train].cells[event.station].a))} height={12} fill="#cf5366" opacity={0.25} onClick={()=>inspectCell(event.train,event.station)}/>
+{/if}
+{/each}
+{#each after as train}
+{#if visiblePath(train,true)}
+<path d={makePath(train,true)} fill="none" stroke="#a4b0be" stroke-width={1} stroke-dasharray="3 3" opacity={0.7}/>
+{/if}
+{/each}
+{#if showBefore}
+{#each before as train}
+{#if visiblePath(train,false)}
+<path d={makePath(train,false)} fill="none" stroke="#b47435" stroke-width={train.id===selectedTrain?2:1} stroke-dasharray="6 3" opacity={train.id===selectedTrain?0.9:0.3}/>
+{/if}
+{/each}
+{/if}
+{#each after as train}
+{#if train.id!==selectedTrain&&visiblePath(train,false)}
+<path d={makePath(train,false)} fill="none" stroke="#338a92" stroke-width={1.5} opacity={0.6}/>
+<path d={makePath(train,false)} fill="none" stroke="transparent" stroke-width={9} onClick={()=>setSelectedTrain(train.id)}/>
+{/if}
+{/each}
+<path d={makePath(selected,false)} fill="none" stroke="#5865d8" stroke-width={3}/>
+{#each selected.cells as cell,s}
+{#if cell.d>=windowStart&&cell.d<=windowEnd}
+<circle cx={px(cell.d)} cy={py(s)} r={s===selectedStation?5:3} fill={s===selectedStation?"#cf5366":"#5865d8"} stroke="#ffffff" stroke-width={1.2} onClick={()=>inspectCell(selectedTrain,s)}/>
+{/if}
+{/each}
+{#if probe>=windowStart&&probe<=windowEnd}
+<line x1={px(probe)} y1={40} x2={px(probe)} y2={287} stroke="#b74361" stroke-width={1.5} stroke-dasharray="4 2"/>
+<polygon points={(px(probe)-4)+",39 "+(px(probe)+4)+",39 "+px(probe)+",44"} fill="#b74361"/>
+{/if}
+<svg-text x={62} y={304} font-size={10} fill="currentColor">时间 →　车站向下 · 点击运行线选车</svg-text>
+</svg>
+<caption>灰虚线：计划　青：推演实绩　紫：选车　粉：站停扰动　橙区：限速</caption>
+<row gap={2} wrap>
+<segmented-control value={viewMode} onChange={setViewMode} options={[{label:"全时段",value:"all"},{label:"选点 ±10分",value:"focus"}]}/>
+<button onClick={locateMax}>定位最大晚点</button>
+</row>
+<row gap={2} wrap>
+<select label="选车" value={selectedTrain} onChange={setSelectedTrain} options={trainOptions}/>
+<select label="选站" value={selectedStation} onChange={setSelectedStation} options={stationOptions}/>
+</row>
+<slider label={"时间探针 · "+clock(probe)} min={0} max={maxTime} step={15} value={probe} onChange={setProbeSeconds}/>
+<row gap={2} wrap>
+<button onClick={()=>setProbeSeconds(Math.max(0,probe-60))}>−1 分钟</button>
+<button onClick={()=>setProbeSeconds(Math.min(maxTime,probe+60))}>+1 分钟</button>
+<button onClick={()=>setProbeSeconds(selected.cells[selectedStation].d)}>到选中时刻</button>
+</row>
+<caption>{trainName(selectedTrain)} · {selectedPosition.text}；选站发车 {clock(selected.cells[selectedStation].d)}，晚点 {(selected.cells[selectedStation].delay/60).toFixed(1)} 分。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<row justify="between" wrap>
+<title size="sm">调度策略与效果</title>
+<badge>{events.length} 项扰动生效</badge>
+</row>
+<select label="恢复策略" value={strategy} onChange={setStrategy} options={[{label:"常规运行 · 不主动恢复",value:"standard"},{label:"赶点恢复 · 运行提速 / 压缩站停",value:"recover"},{label:"源头控车 · 保持始发间隔",value:"regulate"}]}/>
+<slider label={"计划发车间隔 · "+headway+" 秒"} min={150} max={300} step={15} value={headway} onChange={setHeadway}/>
+<grid columns={2} gap={2}>
+<box background="sunken" padding={2} radius="md">
+<caption>最大逐站发车晚点</caption>
+<title size="lg">{(afterStats.max/60).toFixed(1)} <caption>分</caption></title>
+<caption>调度前 {(beforeStats.max/60).toFixed(1)} 分</caption>
+</box>
+<box background="sunken" padding={2} radius="md">
+<caption>旅客到达损失</caption>
+<title size="lg">{Math.round(afterStats.passengerMinutes).toLocaleString()}</title>
+<caption>旅客·分钟</caption>
+</box>
+</grid>
+<row justify="between" wrap gap={2}>
+<text>较调度前节省 <bold>{Math.round(beforeStats.passengerMinutes-afterStats.passengerMinutes).toLocaleString()}</bold> 旅客·分钟</text>
+<badge>{afterStats.affected.toLocaleString()} 人受影响</badge>
+</row>
+<checkbox checked={showBefore} onChange={setShowBefore} label="运行图叠加调度前轨迹（棕虚线）"/>
+<table>
+<table-row><table-cell>同扰动对照</table-cell><table-cell>调度前</table-cell><table-cell>当前策略</table-cell></table-row>
+<table-row><table-cell>终到晚点合计 / 分</table-cell><table-cell>{beforeStats.total.toFixed(1)}</table-cell><table-cell>{afterStats.total.toFixed(1)}</table-cell></table-row>
+<table-row><table-cell>旅客·分钟</table-cell><table-cell>{Math.round(beforeStats.passengerMinutes).toLocaleString()}</table-cell><table-cell>{Math.round(afterStats.passengerMinutes).toLocaleString()}</table-cell></table-row>
+</table>
+<caption>“调度前”固定采用常规运行，与当前使用相同扰动、发车间隔；不是无扰动计划。负节省表示策略反而增加损失。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">扰动事件</title>
+<row gap={2} wrap>
+<button disabled={history.length===0} onClick={undo}>撤销上次编辑</button>
+<button onClick={()=>setShowEditor(prev=>!prev)}>{showEditor?"收起新增":"新增事件"}</button>
+</row>
+</row>
+{#if events.length===0}
+<text>无扰动；可添加站停延误或时变区间限速。</text>
+{/if}
+{#each events as event,index}
+<box background="sunken" padding={2} radius="md">
+<row justify="between" align="center" gap={2}>
+<column gap={1}>
+{#if event.type==="dwell"}
+<text><bold>{index+1}. {trainName(event.train)} · {stations[event.station]}</bold></text>
+<caption>额外站停 +{event.sec} 秒 · 本车到站后执行</caption>
+{:else}
+<text><bold>{index+1}. {stations[event.station]} → {stations[event.station+1]}</bold></text>
+<caption>{minute(event.start)}—{minute(event.end)} · 标准速度 {event.cap}%</caption>
+{/if}
+</column>
+<button onClick={()=>removeEvent(event.id)}>移除</button>
+</row>
+</box>
+{/each}
+{#if showEditor}
+<divider/>
+<select label="事件类型" value={draftType} onChange={setDraftType} options={[{label:"指定车次额外站停",value:"dwell"},{label:"全车共用时段限速",value:"speed"}]}/>
+{#if draftType==="dwell"}
+<row gap={2} wrap>
+<select label="车次" value={draftTrain} onChange={setDraftTrain} options={trainOptions}/>
+<select label="车站" value={draftStation} onChange={setDraftStation} options={stationOptions}/>
+</row>
+<slider label={"追加站停 · "+draftSeconds+" 秒"} min={30} max={600} step={30} value={draftSeconds} onChange={setDraftSeconds}/>
+{:else}
+<select label="区间" value={Math.min(draftStation,6)} onChange={setDraftStation} options={segmentOptions}/>
+<slider label={"开始 · "+clock(draftStart)} min={0} max={3600} step={60} value={draftStart} onChange={setDraftStart}/>
+<slider label={"持续 · "+draftDuration/60+" 分钟"} min={180} max={1200} step={60} value={draftDuration} onChange={setDraftDuration}/>
+<slider label={"限速 · 标准速度的 "+draftCap+"%"} min={30} max={90} step={5} value={draftCap} onChange={setDraftCap}/>
+<caption>所有列车按实际进入时刻遇限速；途中生效 / 解除均分段积分。</caption>
+{/if}
+<button disabled={events.length>=8} onClick={addEvent}>加入并重新推演</button>
+{#if events.length>=8}
+<caption>最多 8 项；请先移除事件。最近 4 次事件编辑可撤销。</caption>
+{/if}
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">线路位置 · {clock(probe)}</title>
+<button onClick={()=>setShowPositions(prev=>!prev)}>{showPositions?"收起":"展开全部列车"}</button>
+</row>
+<text><bold>{trainName(selectedTrain)}</bold>　{selectedPosition.text}</text>
+<svg viewBox="0 0 380 92">
+<line x1={30} y1={36} x2={350} y2={36} stroke="#a6b8c5" stroke-width={4}/>
+{#each stations as station,s}
+<circle cx={30+s*320/7} cy={36} r={s===selectedStation?6:4} fill={s===selectedStation?"#5865d8":"#ffffff"} stroke="#6b8394" stroke-width={1.5} onClick={()=>setSelectedStation(s)}/>
+<svg-text x={30+s*320/7} y={s%2===0?17:65} text-anchor="middle" font-size={11} fill="currentColor">{station}</svg-text>
+{/each}
+<polygon points={(30+selectedPosition.x*320/7)+",24 "+(24+selectedPosition.x*320/7)+",13 "+(36+selectedPosition.x*320/7)+",13"} fill="#5865d8"/>
+<svg-text x={190} y={88} text-anchor="middle" font-size={10} fill="currentColor">单向：青禾 → 临江 · 位置按站间耗时线性示意</svg-text>
+</svg>
+{#if showPositions}
+<svg viewBox="0 0 380 285">
+{#each stations as station,s}
+<line x1={62+s*302/7} y1={30} x2={62+s*302/7} y2={274} stroke="#d7dfe7" stroke-width={1}/>
+<svg-text x={62+s*302/7} y={18} text-anchor="middle" font-size={10} fill="currentColor">{station}</svg-text>
+{/each}
+{#each positions as pos,i}
+<svg-text x={43} y={46+i*20} text-anchor="end" font-size={11} fill="currentColor" onClick={()=>setSelectedTrain(i)}>{trainName(i)}</svg-text>
+<line x1={62} y1={42+i*20} x2={364} y2={42+i*20} stroke="#e2e8ee" stroke-width={1}/>
+<circle cx={62+pos.x*302/7} cy={42+i*20} r={i===selectedTrain?6:4} fill={pos.phase==="未发"||pos.phase==="到达"?"#91a1af":i===selectedTrain?"#5865d8":"#338a92"} stroke={i===selectedTrain?"#ffffff":"none"} stroke-width={1.5} onClick={()=>setSelectedTrain(i)}/>
+{/each}
+</svg>
+<caption>灰点：未发 / 已到；青点：途中；紫点：选车。点击圆点可联动选车。</caption>
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">逐站晚点热力矩阵</title>
+<button onClick={()=>setShowMatrix(prev=>!prev)}>{showMatrix?"收起":"展开 12 × 8"}</button>
+</row>
+<caption>当前 {trainName(selectedTrain)} · {stations[selectedStation]}：{(selected.cells[selectedStation].delay/60).toFixed(1)} 分钟</caption>
+{#if showMatrix}
+<svg viewBox="0 0 380 332">
+{#each stations as station,s}
+<svg-text x={69+s*40} y={20} text-anchor="middle" font-size={11} fill="currentColor">{station}</svg-text>
+{/each}
+{#each after as train,i}
+<svg-text x={40} y={47+i*24} text-anchor="end" font-size={11} fill="currentColor">{trainName(i)}</svg-text>
+{#each train.cells as cell,s}
+<rect x={50+s*40} y={30+i*24} width={37} height={21} rx={3} fill={delayColor(cell.delay)} stroke={i===selectedTrain&&s===selectedStation?"#5865d8":"none"} stroke-width={2.5} onClick={()=>inspectCell(i,s)}/>
+<svg-text x={68.5+s*40} y={44.5+i*24} text-anchor="middle" font-size={10} fill={cell.delay>=300?"#ffffff":"#28384b"} onClick={()=>inspectCell(i,s)}>{(cell.delay/60).toFixed(1)}</svg-text>
+{/each}
+{/each}
+</svg>
+<caption>单位：分钟；点击单元格定位车次、车站与时间探针。</caption>
+<row gap={2} wrap>
+<badge>灰 0</badge>
+<text>🟩 &lt;1　🟨 1–3　🟧 3–5　🟥 ≥5</text>
+</row>
+{:else}
+<row gap={1} wrap>
+{#each selected.cells as cell,s}
+<button onClick={()=>inspectCell(selectedTrain,s)}>{stations[s]} {(cell.delay/60).toFixed(1)}</button>
+{/each}
+</row>
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">{trainName(selectedTrain)} · 逐站时刻</title>
+<caption>选站 {stations[selectedStation]} · 到达 / 发车时刻精确至秒</caption>
+<table>
+<table-row>
+<table-cell>站点</table-cell>
+<table-cell>计划发</table-cell>
+<table-cell>实绩发</table-cell>
+<table-cell>晚点/分</table-cell>
+</table-row>
+{#each selected.cells as cell,s}
+<table-row>
+<table-cell><button onClick={()=>inspectCell(selectedTrain,s)}>{s===selectedStation?"● ":""}{stations[s]}</button></table-cell>
+<table-cell>{clock(cell.pd)}</table-cell>
+<table-cell>{clock(cell.d)}</table-cell>
+<table-cell>{(cell.delay/60).toFixed(1)}</table-cell>
+</table-row>
+{/each}
+</table>
+<box background="sunken" padding={2} radius="md">
+<column gap={1}>
+<text><bold>{stations[selectedStation]} · 选点检查</bold></text>
+<text>计划到达 {clock(selected.cells[selectedStation].pa)}<br/>实际到达 {clock(selected.cells[selectedStation].a)}</text>
+<text>计划发车 {clock(selected.cells[selectedStation].pd)}<br/>实际发车 {clock(selected.cells[selectedStation].d)}</text>
+<caption>额外站停 {selected.cells[selectedStation].added} 秒；发车约束等待 {Math.round(selected.cells[selectedStation].hold)} 秒；进站等待 {Math.round(selected.cells[selectedStation].approach)} 秒。</caption>
+<caption>调度前发车 {clock(selectedBefore.cells[selectedStation].d)}；当前相对改善 {signed((selectedBefore.cells[selectedStation].d-selected.cells[selectedStation].d)/60)} 分。</caption>
+</column>
+</box>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" wrap>
+<title size="sm">模型与控制</title>
+<button onClick={()=>setShowRules(prev=>!prev)}>{showRules?"收起口径":"模型口径"}</button>
+</row>
+{#if showRules}
+<text>以秒递推，先车后站计算；每次编辑从 08:00 重新计算全图。探针只检查时刻，不会运行真实业务。</text>
+<text>区间标准耗时依次为 105、125、115、135、110、120、130 秒。中间站计划停 35 秒，始末站无基础站停；不允许早发。</text>
+<text>发车同时满足：本站前车发车 +90 秒、前车出清前方区间 +15 秒。进站还需前车离开目标站 +15 秒；若不满足，等待并继续向后传播。终点发车列用于表示出清时刻。</text>
+<text>赶点恢复：非限速区间最高为标准速度的 108%，中间站基础站停压至 20 秒；额外延误不压缩。限速上限始终优先。源头控车：始发还需满足前车实际始发 +计划间隔，不额外提速。</text>
+<text>同车同站多次延误相加；重叠限速取最低速度。在区间内按限速开始、结束时刻分段积分，不用一次性延误代替时变限速。</text>
+<text>最大晚点按逐站发车计。旅客·分钟按各站到达晚点 × 该站下车人数求和；每班各站人数为 0、70、95、130、110、150、170、220，同一旅客只在下车站计一次。未模拟换乘、运能与客流反馈。</text>
+<text>运行图“实绩”为模拟结果；站间位置图按经过时间插值，不代表真实速度曲线。聚焦窗外轨迹压至左右边界，边界线段不用于读时。</text>
+{/if}
+<row gap={2} wrap>
+<button onClick={reset}>一键重置</button>
+<button onClick={()=>{setShowPositions(true);setShowMatrix(true);setShowRules(true)}}>展开联动检查</button>
+</row>
+<caption>重置恢复初始叠加情景、180 秒间隔与赶点策略，并清空撤销历史。</caption>
+</column>
+</card>
+</column>

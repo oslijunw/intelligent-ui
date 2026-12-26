@@ -1,0 +1,148 @@
+## 双源水波干涉实验室
+{@body const [wavelength,setWavelength] = DIL.useState(2)}
+{@body const [spacing,setSpacing] = DIL.useState(6)}
+{@body const [phase,setPhase] = DIL.useState(0)}
+{@body const [probeX,setProbeX] = DIL.useState(0)}
+{@body const [probeY,setProbeY] = DIL.useState(3)}
+{@body const [experimentId,setExperimentId] = DIL.useState("center")}
+{@body const [revealed,setRevealed] = DIL.useState(false)}
+{@body const presets = [{id:"center",name:"同相中垂线",w:2,d:6,p:0,x:0,y:3,question:"两个同相波源之间的中垂线上，会不会因探针离波源更远而出现相消？",answer:"不会。在本实验的等振幅模型中，中垂线上始终 r₁ = r₂，路程差为 0，同相时归一化强度恒为 1。真实水波可能随传播衰减，但这不改变此处的相位匹配。",test:"保持 x = 0、相位差 = 0°，改变探针 y，观察路程差与强度。"}, {id:"opposite",name:"反相中垂线",w:2,d:6,p:180,x:0,y:3,question:"路程差为 0，就一定发生相长干涉吗？",answer:"不一定。这里两源初相位相差 180°，即使路程相同，到达探针时仍反相，归一化强度为 0。判定必须同时考虑路程差和源相位差。",test:"保持探针 x = 0，把相位差从 180° 改为 0°，比较强度。"}, {id:"offaxis",name:"离轴暗纹",w:2,d:6,p:0,x:1.5,y:0,question:"同相双源，探针在 (1.5, 0) cm：这是亮纹还是暗纹？把波长改为 3 cm 后呢？",answer:"初始 r₁ = 4.5 cm、r₂ = 1.5 cm，Δr = −3 cm = −1.5λ，为相消暗纹，强度为 0。波长改为 3 cm 后 Δr = −λ，变为相长亮纹，强度为 1。",test:"先记录初始强度，再将波长精确调到 3.0 cm，检查条纹、曲线和探针判定。"}]}
+{@body const experiment = presets.find(item => item.id === experimentId) || presets[0]}
+{@body const loadPreset = id => { const item = presets.find(p => p.id === id) || presets[0]; setExperimentId(item.id); setWavelength(item.w); setSpacing(item.d); setPhase(item.p); setProbeX(item.x); setProbeY(item.y); setRevealed(false); }}
+{@body const isBaseline = Math.abs(wavelength-experiment.w)<0.001 && Math.abs(spacing-experiment.d)<0.001 && Math.abs(phase-experiment.p)<0.001 && Math.abs(probeX-experiment.x)<0.001 && Math.abs(probeY-experiment.y)<0.001}
+{@body const intensityAt = (x,y) => { const a = Math.hypot(x+spacing/2,y); const b = Math.hypot(x-spacing/2,y); return Math.max(0,Math.min(1,(1+Math.cos(phase*Math.PI/180-2*Math.PI*(b-a)/wavelength))/2)); }}
+{@body const samples = Array.from({length:720},(_,index) => { const col = index%36; const row = Math.floor(index/36); const x = -10+(col+0.5)*20/36; const y = 6-(row+0.5)*12/20; const intensity = intensityAt(x,y); return {id:index,x:20+col*320/36,y:20+row*192/20,fill:"hsl(205, 85%, "+(7+intensity*83).toFixed(1)+"%)"}; })}
+{@body const r1 = Math.hypot(probeX+spacing/2,probeY)}
+{@body const r2 = Math.hypot(probeX-spacing/2,probeY)}
+{@body const pathDifference = r2-r1}
+{@body const effectiveDifference = pathDifference-wavelength*phase/360}
+{@body const probeIntensity = intensityAt(probeX,probeY)}
+{@body const arrivalPhase = ((phase-360*pathDifference/wavelength)%360+360)%360}
+{@body const verdict = probeIntensity>=0.95 ? "近相长 · 亮纹" : probeIntensity<=0.05 ? "近相消 · 暗纹" : "过渡区"}
+{@body const probeSvgX = 20+(probeX+10)*16}
+{@body const probeSvgY = 20+(6-probeY)*16}
+{@body const curve = Array.from({length:161},(_,index) => { const x = -10+index/8; return {x:x,value:intensityAt(x,probeY)}; })}
+{@body const curvePoints = curve.map(point => (20+(point.x+10)*16).toFixed(2)+","+(112-100*point.value).toFixed(2)).join(" ")}
+{@body const probeLabelX = probeSvgX>286 ? probeSvgX-8 : probeSvgX+8}
+{@body const probeAnchor = probeSvgX>286 ? "end" : "start"}
+
+<column gap={3}>
+<text>等振幅双源 · 示例模型。调节参数，联动观察二维条纹、水平截线与探针读数。</text>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">二维干涉图</title>
+<badge>{verdict}</badge>
+</row>
+<svg viewBox="0 0 360 246">
+<rect x={20} y={20} width={320} height={192} fill="#061a2b"/>
+{#each samples as sample}
+<rect key={sample.id} x={sample.x} y={sample.y} width={320/36+0.15} height={192/20+0.15} fill={sample.fill}/>
+{/each}
+<rect x={20} y={20} width={320} height={192} fill="none" stroke="currentColor" stroke-width={0.7}/>
+<line x1={20} y1={probeSvgY} x2={340} y2={probeSvgY} stroke="#fbbf24" stroke-width={1.5} stroke-dasharray="5 4"/>
+<circle cx={20+(10-spacing/2)*16} cy={116} r={5.5} fill="#e85d75" stroke="#ffffff" stroke-width={1.5}/>
+<circle cx={20+(10+spacing/2)*16} cy={116} r={5.5} fill="#23bfa5" stroke="#ffffff" stroke-width={1.5}/>
+<svg-text x={20+(10-spacing/2)*16} y={101} text-anchor="middle" fill="#ffffff" stroke="#102030" stroke-width={0.4} font-size={12}>S₁</svg-text>
+<svg-text x={20+(10+spacing/2)*16} y={101} text-anchor="middle" fill="#ffffff" stroke="#102030" stroke-width={0.4} font-size={12}>S₂</svg-text>
+<circle cx={probeSvgX} cy={probeSvgY} r={6} fill="none" stroke="#111827" stroke-width={4}/>
+<circle cx={probeSvgX} cy={probeSvgY} r={6} fill="none" stroke="#fde047" stroke-width={2}/>
+<svg-text x={probeLabelX} y={probeSvgY-9} text-anchor={probeAnchor} fill="#fde047" stroke="#102030" stroke-width={0.3} font-size={12}>P</svg-text>
+<svg-text x={20} y={13} fill="currentColor" font-size={10}>y：+6 cm</svg-text>
+<svg-text x={340} y={13} text-anchor="end" fill="currentColor" font-size={10}>亮 = 强　暗 = 弱</svg-text>
+<svg-text x={20} y={228} fill="currentColor" font-size={11}>−10</svg-text>
+<svg-text x={180} y={228} text-anchor="middle" fill="currentColor" font-size={11}>0</svg-text>
+<svg-text x={340} y={228} text-anchor="end" fill="currentColor" font-size={11}>x：+10 cm</svg-text>
+<svg-text x={20} y={243} fill="currentColor" font-size={10}>底边 y = −6 cm；黄虚线为水平截线</svg-text>
+</svg>
+<caption>36 × 20 = 720 个真实距离采样点；显示的是时间平均强度，不是瞬时水面高度。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">参数与探针</title>
+<button onClick={() => loadPreset("center")}>全部复位</button>
+</row>
+<slider label={"波长 λ："+wavelength.toFixed(1)+" cm"} min={0.8} max={5} step={0.1} value={wavelength} onChange={setWavelength}/>
+<slider label={"源间距 d："+spacing.toFixed(1)+" cm"} min={2} max={10} step={0.2} value={spacing} onChange={setSpacing}/>
+<slider label={"源相位差 φ₂ − φ₁："+phase.toFixed(0)+"°"} min={-180} max={180} step={15} value={phase} onChange={setPhase}/>
+<slider label={"探针 x："+probeX.toFixed(1)+" cm"} min={-10} max={10} step={0.1} value={probeX} onChange={setProbeX}/>
+<slider label={"探针 y / 截线高度："+probeY.toFixed(1)+" cm"} min={-6} max={6} step={0.1} value={probeY} onChange={setProbeY}/>
+<caption>两源固定在 (−d/2, 0)、(+d/2, 0)。改变 y 会移动整条截线；改变 x 会沿截线移动探针。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">探针与截线强度</title>
+<badge>{"I / Imax = "+probeIntensity.toFixed(3)}</badge>
+</row>
+<text>{"P = ("+probeX.toFixed(1)+", "+probeY.toFixed(1)+") cm · "+verdict}</text>
+<svg viewBox="0 0 360 148">
+<line x1={20} y1={12} x2={340} y2={12} stroke="currentColor" opacity={0.18}/>
+<line x1={20} y1={62} x2={340} y2={62} stroke="currentColor" opacity={0.18}/>
+<line x1={20} y1={112} x2={340} y2={112} stroke="currentColor" opacity={0.6}/>
+<line x1={20} y1={12} x2={20} y2={112} stroke="currentColor" opacity={0.6}/>
+<svg-text x={14} y={16} text-anchor="end" fill="currentColor" font-size={10}>1</svg-text>
+<svg-text x={14} y={66} text-anchor="end" fill="currentColor" font-size={10}>½</svg-text>
+<svg-text x={14} y={116} text-anchor="end" fill="currentColor" font-size={10}>0</svg-text>
+<polyline points={curvePoints} fill="none" stroke="#258bc9" stroke-width={2}/>
+<line x1={probeSvgX} y1={12} x2={probeSvgX} y2={112} stroke="#b8860b" stroke-width={1} stroke-dasharray="3 3"/>
+<circle cx={probeSvgX} cy={112-100*probeIntensity} r={4.5} fill="#fbbf24" stroke="#6b4b00" stroke-width={1}/>
+<svg-text x={20} y={132} fill="currentColor" font-size={11}>−10</svg-text>
+<svg-text x={180} y={132} text-anchor="middle" fill="currentColor" font-size={11}>0</svg-text>
+<svg-text x={340} y={132} text-anchor="end" fill="currentColor" font-size={11}>x / cm　+10</svg-text>
+<svg-text x={180} y={147} text-anchor="middle" fill="currentColor" font-size={10}>同一水平截线 · 161 点独立计算</svg-text>
+</svg>
+<table>
+<table-row><table-cell>到 S₁ 的距离 r₁</table-cell><table-cell>{r1.toFixed(3)+" cm"}</table-cell></table-row>
+<table-row><table-cell>到 S₂ 的距离 r₂</table-cell><table-cell>{r2.toFixed(3)+" cm"}</table-cell></table-row>
+<table-row><table-cell>路程差 Δr = r₂ − r₁</table-cell><table-cell>{pathDifference.toFixed(3)+" cm"}</table-cell></table-row>
+<table-row><table-cell>到达相位差（模 360°）</table-cell><table-cell>{arrivalPhase.toFixed(1)+"°"}</table-cell></table-row>
+<table-row><table-cell>有效路程差 / λ</table-cell><table-cell>{(effectiveDifference/wavelength).toFixed(3)}</table-cell></table-row>
+</table>
+<caption>显示判定容差：I ≥ 0.95 为“近相长”，I ≤ 0.05 为“近相消”，其余为过渡区；精确极值分别是 1 和 0。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<title size="sm">可验证的实验问题</title>
+<select label="选择实验预设（同步载入参数）" options={presets.map(item => ({label:item.name,value:item.id}))} value={experimentId} onChange={loadPreset}/>
+<text>{experiment.question}</text>
+<text>{experiment.test}</text>
+<row gap={2} wrap align="center">
+<button onClick={() => setRevealed(prev => !prev)}>{revealed ? "隐藏答案" : "揭晓答案"}</button>
+<button onClick={() => loadPreset(experimentId)}>重载本题</button>
+<badge>{isBaseline ? "当前为题目初始值" : "参数已修改"}</badge>
+</row>
+{#if revealed}
+<box padding={3} background="sunken" radius="md">
+<column gap={2}>
+<text><bold>预设答案：</bold>{experiment.answer}</text>
+<text>{"当前实测（模型）："+verdict+"，I / Imax = "+probeIntensity.toFixed(3)+"，Δr = "+pathDifference.toFixed(3)+" cm。"}</text>
+{#if !isBaseline}
+<caption>当前参数已偏离题目初始值；上方答案描述预设与指定操作，读数反映此刻参数。</caption>
+{/if}
+</column>
+</box>
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">计算依据</title>
+<text>每个采样点都先计算到两源的欧氏距离，再求干涉强度；未用直线条纹或远场近似替代。</text>
+<text>\(r_1=\sqrt{(x+d/2)^2+y^2}\)，\(r_2=\sqrt{(x-d/2)^2+y^2}\)。</text>
+<text>\(\Delta r=r_2-r_1,\quad \phi=\phi_2-\phi_1\)。</text>
+<text>\[\frac{I}{I_{\max}}=\frac{1+\cos\!\left(\phi-\frac{2\pi\Delta r}{\lambda}\right)}{2}\]</text>
+<text>令有效路程差 \(\Delta_{\mathrm{eff}}=\Delta r-\lambda\phi/(2\pi)\)。当 \(\Delta_{\mathrm{eff}}/\lambda\) 为整数时精确相长，为半整数时精确相消。</text>
+<caption>公式中 φ 用弧度，界面用角度并自动换算。假设同频、相干、等振幅、无反射且不计距离衰减；归一化分母为两源完全相长时的强度。波源标记处也按此理想模型计算。</caption>
+</column>
+</card>
+</column>

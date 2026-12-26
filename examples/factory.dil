@@ -1,0 +1,210 @@
+## 精密零件工厂 · 12轮调度台
+{@body const [scenario,setScenario] = DIL.useState("rush")}
+{@body const [decisions,setDecisions] = DIL.useState([])}
+{@body const [priority,setPriority] = DIL.useState("due")}
+{@body const [overtime,setOvertime] = DIL.useState("none")}
+{@body const [service,setService] = DIL.useState("none")}
+{@body const [showRules,setShowRules] = DIL.useState(false)}
+{@body const [showHistory,setShowHistory] = DIL.useState(false)}
+{@body const sum = a => a.reduce((s,v)=>s+v,0)}
+{@body const configs = {rush:{name:"追加急单",cap:[6,5,4,5],reserve:3,orders:[{id:"A",qty:12,due:6},{id:"B",qty:10,due:9},{id:"C",qty:8,due:12}]},tight:{name:"紧料改期",cap:[5,4,4,6],reserve:1,orders:[{id:"A",qty:11,due:6},{id:"B",qty:12,due:8},{id:"C",qty:10,due:11}]}}}
+{@body const names = ["下料","精铣","精磨","检测"]}
+{@body const limits = [0,8,7,6,10]}
+{@body const priorityOptions = [{label:"交期优先",value:"due"},{label:"缺口优先",value:"gap"},{label:"A单优先",value:"A"},{label:"B单优先",value:"B"},{label:"C单优先",value:"C"}]}
+{@body const overtimeOptions = [{label:"不开加班",value:"none"},{label:"精磨 +2件 / 6费",value:"bottle"},{label:"全线 +2件 / 18费",value:"all"}]}
+{@body const serviceOptions = [{label:"不检修",value:"none"},{label:"精铣检修 / 5费",value:"1"},{label:"精磨检修 / 5费",value:"2"}]}
+{@body const replay = (key,actions) => { const cfg=configs[key]; const orders=cfg.orders.map(o=>({...o,shipped:0,onTime:0,scrap:0,q:[o.qty+cfg.reserve,0,0,0,0]})); const maintained=[-99,-99,-99,-99]; const shipments=[]; const history=[]; let cost=0; let scrap=0; let last=null; const totals=()=>[0,1,2,3,4].map(i=>sum(orders.map(o=>o.q[i]))); const initial=totals(); const trend=[{round:0,delivered:0,wip:0,scrap:0}]; actions.forEach((a,k)=>{const r=k+1; const events=[]; const caps=cfg.cap.map((v,i)=>v+(a.overtime==="all"||(a.overtime==="bottle"&&i===2)?2:0)); const protectedAt=i=>r>maintained[i]&&r-maintained[i]<=3; let roundCost=a.overtime==="all"?18:a.overtime==="bottle"?6:0; if(r===6){if(key==="rush"){orders[1].qty+=4;orders[1].q[0]+=4;orders[1].due=8;events.push("B追加4件并补原料4件，交期改为第8轮");}else{const cut=Math.min(3,Math.max(0,orders[0].qty-orders[0].shipped));orders[0].qty-=cut;orders[1].due=7;events.push("A撤销未交"+cut+"件；B交期提前至第7轮，余料不退");}} if(r===3||r===9){const machine=r===3?1:2; const loss=key==="rush"?3:4; const saved=protectedAt(machine); caps[machine]=Math.max(0,caps[machine]-(saved?0:loss)); events.push(names[machine]+(saved?"短停被前期检修避免":"短停，能力减少"+loss+"件"));} const inspected=a.service==="none"?-1:Number(a.service); if(inspected>=0){caps[inspected]=Math.max(0,caps[inspected]-2);roundCost+=5;events.push(names[inspected]+"检修：本轮能力-2，下3轮受保护");} const ranked=orders.slice().sort((x,y)=>{if(a.priority==="due")return x.due-y.due||x.id.localeCompare(y.id);if(a.priority==="gap")return (y.qty-y.shipped)-(x.qty-x.shipped)||x.due-y.due;return Number(y.id===a.priority)-Number(x.id===a.priority)||x.due-y.due;}); const moved=[0,0,0,0]; const consumed=[0,0,0,0]; const reasons=["","","",""]; const losses=[0,0,0,0]; let defect=r%3===0&&!protectedAt(2); for(let i=3;i>=0;i--){let left=caps[i]; for(const o of ranked){const need=Math.max(0,o.qty-o.shipped-sum(o.q.slice(i+1))); const space=Math.max(0,limits[i+1]-sum(orders.map(t=>t.q[i+1]))); const n=Math.min(left,o.q[i],need,space); if(n<=0)continue; const bad=i===2&&defect?1:0; if(bad)defect=false; o.q[i]-=n;o.q[i+1]+=n-bad;o.scrap+=bad;scrap+=bad;losses[i]+=bad;consumed[i]+=n;moved[i]+=n-bad;left-=n;} const queued=sum(orders.map(o=>o.q[i])); const full=sum(orders.map(o=>o.q[i+1]))>=limits[i+1]; reasons[i]=caps[i]===0?"停机":left===0?"满负荷":full?"下游满，阻塞":queued===0?"上游缺料":"订单余量限制";} if(inspected>=0)maintained[inspected]=r; let delivered=0; let lateNow=0; for(const o of ranked){const n=Math.min(o.q[4],Math.max(0,o.qty-o.shipped));if(n>0){o.q[4]-=n;o.shipped+=n;delivered+=n;if(r<=o.due)o.onTime+=n;else lateNow+=n;shipments.push({round:r,id:o.id,qty:n,due:o.due,onTime:r<=o.due});}} roundCost+=sum(losses)*2;cost+=roundCost; const t=totals(); const backlog=sum(orders.filter(o=>o.due<=r).map(o=>Math.max(0,o.qty-o.shipped))); last={round:r,events,caps,moved,consumed,reasons,losses,delivered,lateNow,roundCost,backlog}; history.push({...last,priority:a.priority,overtime:a.overtime,service:a.service,raw:t[0],wip:sum(t.slice(1,4)),fg:t[4],scrap:sum(losses)}); trend.push({round:r,delivered:sum(orders.map(o=>o.shipped)),wip:sum(t.slice(1,4)),scrap}); }); const t=totals();return {orders,shipments,history,trend,last,totals:t,initial,cost,scrap,round:actions.length,delivered:sum(orders.map(o=>o.shipped)),onTime:sum(orders.map(o=>o.onTime)),demand:sum(orders.map(o=>o.qty)),wip:sum(t.slice(1,4)),maintained}; }}
+{@body const result = replay(scenario,decisions)}
+{@body const baseline = replay(scenario,decisions.map(()=>({priority:"due",overtime:"none",service:"none"})))}
+{@body const done = result.round===12}
+{@body const nextRound = result.round+1}
+{@body const capacity = result.last?result.last.caps:configs[scenario].cap}
+{@body const alerts = result.orders.filter(o=>o.shipped<o.qty&&o.due<=result.round).map(o=>o.id+"单逾期未交 "+(o.qty-o.shipped)+"件").concat(result.last?result.last.reasons.map((s,i)=>(s==="下游满，阻塞"||s==="上游缺料"||s==="停机")?names[i]+"："+s:"").filter(Boolean):[])}
+{@body const forecast = nextRound===3?"精铣确定性短停；仅前3轮内已完成的精铣检修可避免。":nextRound===6?(scenario==="rush"?"B追加4件，补原料4件，交期改为第8轮。":"A最多撤销3件未交量；B交期提前至第7轮。"):nextRound===9?"精磨确定性短停；仅前3轮内已完成的精磨检修可避免。":nextRound%3===0?"精磨有1件确定性废品；前3轮内精磨检修可避免。":"无计划外事件，按产能、空间与订单余量流转。"}
+
+<card padding={3}>
+<column gap={3}>
+<row justify="between" wrap>
+<title size="md">第 {result.round} / 12 轮</title>
+<badge>{done?"已结束":result.round===0?"待开工":"已结算"}</badge>
+</row>
+<select label="情景（切换会清空本次决策）" value={scenario} onChange={v=>{setScenario(v);setDecisions([]);}} options={[{label:"追加急单 · 原料较充足",value:"rush"},{label:"紧料改期 · 停机更严重",value:"tight"}]}/>
+<progress value={result.delivered} max={result.demand} label={"已交付 "+result.delivered+" / "+result.demand+" 件"}/>
+<row gap={3} wrap>
+<text>在制 **{result.wip}** 件</text>
+<text>废品 **{result.scrap}** 件</text>
+<text>调度成本 **{result.cost}**</text>
+</row>
+<caption>示例模型，无时钟、随机数或真实设备连接。每轮均为固定生产时段。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<title size="sm">{done?"本次调度已锁定":"第 "+nextRound+" 轮决策"}</title>
+{#if !done}
+<text>{forecast}</text>
+<select label="全线订单排序" value={priority} onChange={setPriority} options={priorityOptions}/>
+<select label="加班（仅本轮）" value={overtime} onChange={setOvertime} options={overtimeOptions}/>
+<select label="检修（仅选一台）" value={service} onChange={setService} options={serviceOptions}/>
+<caption>检修当轮减产，不能消除当轮已发生的短停或废品；保护随后3轮。</caption>
+{/if}
+<row gap={2} wrap>
+{#if !done}
+<button onClick={()=>setDecisions(prev=>prev.concat([{priority,overtime,service}]))}>推进一轮</button>
+{/if}
+{#if decisions.length>0}
+<button onClick={()=>setDecisions(prev=>prev.slice(0,-1))}>撤销上一轮</button>
+<button onClick={()=>setDecisions([])}>重新开始</button>
+{/if}
+</row>
+{#if result.last}
+<divider/>
+<text>**本轮结果：**交付 {result.last.delivered} 件，其中迟交 {result.last.lateNow} 件；废品 {sum(result.last.losses)} 件；新增成本 {result.last.roundCost}。</text>
+{#each result.last.events as event}
+<text>• {event}</text>
+{/each}
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">物流与设备 · {result.round===0?"初始库存":"第 "+result.round+" 轮结算后"}</title>
+<caption>箭头表示工艺方向；队列为结算后库存，设备数字为刚完成一轮的投入与良品。缓冲共享、不可超限。</caption>
+<svg viewBox="0 0 330 424">
+{#each names as name, i}
+<g transform={"translate(0 "+(i*90)+")"}>
+<rect x={10} y={8} width={100} height={52} rx={7} fill={i>0&&result.totals[i]>=limits[i]?"#fff1d6":"#edf3fa"} stroke={i>0&&result.totals[i]>=limits[i]?"#bd7714":"#6d89a6"}/>
+<svg-text x={60} y={28} text-anchor="middle" font-size={12} fill="#243d55">{i===0?"原料库存":"工位前缓冲"}</svg-text>
+<svg-text x={60} y={47} text-anchor="middle" font-size={14} fill="#243d55">{result.totals[i]}{i>0?" / "+limits[i]:" 件"}</svg-text>
+<path d="M110 34 H138" fill="none" stroke="#718096" stroke-width={2}/>
+<polygon points="138,30 145,34 138,38" fill="#718096"/>
+<rect x={145} y={8} width={175} height={52} rx={7} fill={capacity[i]===0?"#fde6e6":result.last&&result.last.reasons[i]==="满负荷"?"#e1f3ec":"#f2f3f5"} stroke={capacity[i]===0?"#b64747":"#637a76"}/>
+<svg-text x={232} y={26} text-anchor="middle" font-size={13} fill="#263e39">{i+1} · {name} · 能力 {capacity[i]}</svg-text>
+<svg-text x={232} y={45} text-anchor="middle" font-size={11} fill="#263e39">{result.last?"投入"+result.last.consumed[i]+" → 良品"+result.last.moved[i]+" · "+result.last.reasons[i]:"额定 "+configs[scenario].cap[i]+" 件/轮"}</svg-text>
+{#if i<3}
+<path d="M232 60 V77 H60 V91" fill="none" stroke="#718096" stroke-width={2}/>
+<polygon points="56,91 64,91 60,98" fill="#718096"/>
+{/if}
+</g>
+{/each}
+<path d="M232 330 V350 H165 V365" fill="none" stroke="#718096" stroke-width={2}/>
+<polygon points="161,365 169,365 165,372" fill="#718096"/>
+<rect x={55} y={372} width={220} height={43} rx={7} fill="#e1f3ec" stroke="#44816c"/>
+<svg-text x={165} y={389} text-anchor="middle" font-size={12} fill="#263e39">成品库存 {result.totals[4]} / 10 → 自动交付</svg-text>
+<svg-text x={165} y={406} text-anchor="middle" font-size={12} fill="#263e39">累计交付 {result.delivered} 件 · 按期 {result.onTime} 件</svg-text>
+</svg>
+<text>**结构瓶颈：**{scenario==="rush"?"精磨额定4件/轮，为全线最低。":"精铣、精磨同为4件/轮。"} 实际制约还取决于缺料、缓冲满、短停及订单余量。</text>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">订单与交期</title>
+{#each result.orders as order}
+<box padding={2} border radius="md">
+<row justify="between" wrap>
+<text>**{order.id}单** · 第{order.due}轮到期</text>
+<badge>{order.shipped>=order.qty?"已交齐":order.due<=result.round?"逾期":"待交"}</badge>
+</row>
+<progress value={order.shipped} max={order.qty} label={order.shipped+" / "+order.qty+" 件"}/>
+<caption>未交 {Math.max(0,order.qty-order.shipped)} · 按期 {order.onTime} · 原料 {order.q[0]} · 在制 {sum(order.q.slice(1,4))} · 成品 {order.q[4]} · 废品 {order.scrap}</caption>
+</box>
+{/each}
+<title size="xs">当前告警</title>
+{#if alerts.length===0}
+<text>{result.round===0?"尚未开工；请关注第3、6、9轮事件。":"无逾期未交、停机、缺料或缓冲阻塞告警。"}</text>
+{:else}
+{#each alerts as alert}
+<text>• {alert}</text>
+{/each}
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">历史趋势</title>
+<caption>累计交付、累计废品与轮末在制；单位均为件。</caption>
+<Chart content={{chartType:"line",xKey:"round",xType:"number",series:[{dataKey:"delivered",label:"累计交付"},{dataKey:"wip",label:"在制"},{dataKey:"scrap",label:"累计废品"}],data:result.trend}}/>
+<text>**同轮基线对照：**固定交期优先、不加班、不检修，使用相同情景事件。</text>
+<row gap={3} wrap>
+<text>交付：{result.delivered} / 基线 {baseline.delivered}</text>
+<text>按期：{result.onTime} / 基线 {baseline.onTime}</text>
+<text>成本：{result.cost} / 基线 {baseline.cost}</text>
+</row>
+<caption>基线独立重放，不是上一次操作结果；晚交和成本可能使单纯增产并不划算。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">交付明细</title>
+{#if result.shipments.length===0}
+<text>暂无交付。新投原料最早经过4轮后交付。</text>
+{:else}
+<table>
+<table-row><table-cell>轮 / 订单</table-cell><table-cell>数量</table-cell><table-cell>交期 / 状态</table-cell></table-row>
+{#each result.shipments as shipment}
+<table-row>
+<table-cell>{shipment.round} / {shipment.id}</table-cell>
+<table-cell>{shipment.qty} 件</table-cell>
+<table-cell>{shipment.due} / {shipment.onTime?"按期":"迟交"}</table-cell>
+</table-row>
+{/each}
+</table>
+{/if}
+<checkbox checked={showHistory} onChange={setShowHistory} label="展开完整决策与逐轮结果"/>
+{#if showHistory}
+{#if decisions.length===0}
+<text>尚无已提交决策。</text>
+{/if}
+{#each result.history as record}
+<box padding={2} border radius="md">
+<text>**第{record.round}轮** · {priorityOptions.find(p=>p.value===record.priority).label}</text>
+<caption>{overtimeOptions.find(p=>p.value===record.overtime).label}；{serviceOptions.find(p=>p.value===record.service).label}</caption>
+<text>交付 {record.delivered} · 废品 {record.scrap} · 在制 {record.wip} · 原料 {record.raw} · 到期未交 {record.backlog} · 本轮成本 {record.roundCost}</text>
+{#each record.events as event}
+<caption>{event}</caption>
+{/each}
+</box>
+{/each}
+{/if}
+</column>
+</card>
+
+{#if done}
+<card padding={3}>
+<column gap={2}>
+<title size="sm">12轮最终复盘</title>
+<text>**{result.delivered===result.demand?"全部交齐":"尚有 "+(result.demand-result.delivered)+" 件未交"}**；按期履约率 **{Math.round(result.onTime/result.demand*100)}%**，迟交 {result.delivered-result.onTime} 件。</text>
+<text>废品 {result.scrap} 件；期末原料 {result.totals[0]} 件、在制 {result.wip} 件、成品 {result.totals[4]} 件；调度成本 {result.cost}。</text>
+<text>相对基线：交付 {result.delivered-baseline.delivered>=0?"+":""}{result.delivered-baseline.delivered} 件，按期 {result.onTime-baseline.onTime>=0?"+":""}{result.onTime-baseline.onTime} 件，成本差 {result.cost-baseline.cost>=0?"+":""}{result.cost-baseline.cost}。</text>
+<text>发生阻塞 {sum(result.history.map(h=>h.reasons.filter(s=>s==="下游满，阻塞").length))} 工位轮、缺料 {sum(result.history.map(h=>h.reasons.filter(s=>s==="上游缺料").length))} 工位轮；检修 {decisions.filter(a=>a.service!=="none").length} 次、加班 {decisions.filter(a=>a.overtime!=="none").length} 轮。</text>
+<caption>履约率分母为变更后的总订单量。期末未交不算按期；保留的库存不算交付。可撤销第12轮修改决策，或重新开始比较策略。</caption>
+</column>
+</card>
+{/if}
+
+<card padding={3}>
+<checkbox checked={showRules} onChange={setShowRules} label="查看转移规则、事件与示例假设"/>
+{#if showRules}
+<column gap={2}>
+<title size="sm">一轮如何结算</title>
+<text>1. 轮初处理事件：第3轮精铣短停，第6轮订单变更，第9轮精磨短停。“追加急单”短停减3件能力，“紧料改期”减4件。短停仅持续该轮。</text>
+<text>2. 计算设备能力：额定能力＋本轮加班－短停损失－本轮检修2件，最低为0。全线加班每台各加2；精磨加班只给精磨加2。加班、检修每轮重新按已选项提交。</text>
+<text>3. 从检测向下料倒序结算。每道工序先按同一订单排序分配能力；各工序读取其上游轮初队列，因此一件产品每轮最多前进一道工序。下游本轮腾出的空间可被上游使用。</text>
+<text>4. 每单投入量取以下最小值：剩余设备能力、该单工前队列、下游共享空位、该单未交需求减去所有下游库存。这样不会主动为已足量订单超产；取消订单的旧在制可滞留。</text>
+<text>5. 第3、6、9、12轮，精磨首个实际加工件报废1件；同轮最多1件。没有实际加工则不报废。前3轮内已完成精磨检修可免除。废品消耗原料与能力、不进入下一队列，剩余原料可在以后轮次补做。</text>
+<text>6. 轮末成品按订单自动交付，不设运输能力上限。轮次≤当时交期算按期，之后算迟交；到期轮结束仍未交记逾期。已完成的交付不因之后改期追溯变更。</text>
+<title size="sm">排序、库存与成本</title>
+<text>交期优先按到期轮升序；缺口优先按轮初未交量降序；指定订单优先后，其余按交期。同分按A、B、C。各工序使用同一个排序，避免结算顺序改变优先级。</text>
+<text>原料按订单专用、不可借料；初始为各单需求加备用量。“追加急单”每单备用3件，“紧料改期”每单备用1件。追加B单同时补4件原料；撤单不销毁已备原料或在制。</text>
+<text>缓冲容量依次为8、7、6件，成品库10件，均为全订单共享。原料库不限容量。无额外采购、外协或跨轮加班结转。</text>
+<text>成本为示例费用单位：精磨加班6/轮、全线加班18/轮、检修5/次、废品2/件；不含固定生产费、库存费和迟交罚款，不代表利润。</text>
+<text>精铣检修防精铣短停；精磨检修防精磨短停和周期废品。第r轮检修保护第r+1至r+3轮。例如第2轮检修精铣可防第3轮短停，第6轮检修精磨可防第9轮短停。</text>
+<caption>所有已提交决策保存在 decisions 状态，内容只有排序、加班、检修动作；库存、订单、图表、事件和复盘均从初始数据按动作重放派生。撤销删除最后动作；重开清空动作但保留当前控制选择。未提交的控制选择不改变实际结果。</caption>
+</column>
+{/if}
+</card>

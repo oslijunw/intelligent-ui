@@ -1,0 +1,310 @@
+## 系外行星盲测实验
+{@body const scenarios=[{id:0,label:"① 入门",sigma:260,seed:17,truth:{k:0.13,b:0.22,v:0.85,t0:-0.12}},{id:1,label:"② 进阶",sigma:480,seed:53,truth:{k:0.075,b:0.62,v:0.92,t0:0.14}},{id:2,label:"③ 挑战",sigma:420,seed:91,truth:{k:0.085,b:0.98,v:0.74,t0:0.08}}]}
+{@body const initialFit={k:0.10,b:0.55,v:0.85,t0:0}}
+{@body const limits={k:[0.025,0.22],b:[0,1.18],v:[0.35,1.65],t0:[-0.5,0.5]}}
+{@body const levels=[{name:"粗搜",delta:{k:0.024,b:0.20,v:0.20,t0:0.14}},{name:"中搜",delta:{k:0.008,b:0.07,v:0.07,t0:0.045}},{name:"精搜",delta:{k:0.0025,b:0.022,v:0.022,t0:0.014}},{name:"微调",delta:{k:0.0008,b:0.007,v:0.007,t0:0.0045}}]}
+{@body const paramDefs=[{key:"k",label:"半径比 k",min:0.025,max:0.22,step:0.001,unit:""},{key:"b",label:"冲击参数 b",min:0,max:1.18,step:0.005,unit:"R★"},{key:"v",label:"投影速度 v",min:0.35,max:1.65,step:0.005,unit:"R★/h"},{key:"t0",label:"中心时刻 t₀",min:-0.5,max:0.5,step:0.005,unit:"h"}]}
+{@body const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))}
+{@body const overlap=(d,k)=>{if(d>=1+k)return 0;if(d<=1-k)return Math.PI*k*k;const a=Math.acos(clamp((d*d+1-k*k)/(2*d),-1,1));const z=Math.acos(clamp((d*d+k*k-1)/(2*d*k),-1,1));return a+k*k*z-0.5*Math.sqrt(Math.max(0,(-d+1+k)*(d+1-k)*(d-1+k)*(d+1+k)));}}
+{@body const flux=(t,p)=>1-overlap(Math.hypot(p.b,p.v*(t-p.t0)),p.k)/Math.PI}
+{@body const hash=(i,seed)=>{const q=Math.sin((i+1)*127.1+seed*311.7)*43758.5453;return q-Math.floor(q);}}
+{@body const noiseAt=(i,seed)=>Math.sqrt(-2*Math.log(Math.max(0.000001,hash(i*2,seed))))*Math.cos(2*Math.PI*hash(i*2+1,seed))}
+{@body const makeObs=(s,n)=>Array.from({length:73},(_,i)=>({i,t:-1.8+i*0.05,f:flux(-1.8+i*0.05,s.truth)+s.sigma*n*0.000001*noiseAt(i,s.seed)}))}
+{@body const loss=(p,obs)=>obs.reduce((sum,o)=>sum+Math.pow(o.f-flux(o.t,p),2),0)/obs.length}
+{@body const patchCase=(state,patch)=>({...state,cases:state.cases.map((c,i)=>i===state.caseId?{...c,...patch}:c)})}
+{@body const changeFit=(state,key,value)=>{const c=state.cases[state.caseId];return patchCase(state,{p:{...c.p,[key]:clamp(Number(value),limits[key][0],limits[key][1])},stage:0,history:[]});}}
+{@body const setPreset=(state,p)=>patchCase(state,{p:{...p},stage:0,history:[]})}
+{@body const searchLocal=(state,level)=>{const c=state.cases[state.caseId];const obs=makeObs(scenarios[state.caseId],c.noise);const delta=levels[level].delta;const center=c.p;let best={...center};let bestLoss=loss(best,obs);const before=bestLoss;for(let a=-2;a<=2;a++){for(let b=-2;b<=2;b++){for(let d=-2;d<=2;d++){for(let e=-2;e<=2;e++){const p={k:clamp(center.k+a*delta.k,0.025,0.22),b:clamp(center.b+b*delta.b,0,1.18),v:clamp(center.v+d*delta.v,0.35,1.65),t0:clamp(center.t0+e*delta.t0,-0.5,0.5)};const score=loss(p,obs);if(score<bestLoss){best=p;bestLoss=score;}}}}}return patchCase(state,{p:best,stage:Math.max(c.stage,level+1),history:[...c.history,{name:levels[level].name,before:Math.sqrt(before)*1e6,after:Math.sqrt(bestLoss)*1e6}].slice(-6)});}}
+{@body const lensPath=(x,y,k)=>{const R=58,cx=180,cy=104,pr=R*k,d=Math.hypot(x,y);if(d>=1+k)return "";const px=cx+x*R,py=cy+y*R;if(d<=1-k)return "M "+(px-pr)+" "+py+" A "+pr+" "+pr+" 0 1 0 "+(px+pr)+" "+py+" A "+pr+" "+pr+" 0 1 0 "+(px-pr)+" "+py+" Z";const a=(1-k*k+d*d)/(2*d),h=Math.sqrt(Math.max(0,1-a*a)),ux=x/d,uy=y/d;const x1=cx+(a*ux-h*uy)*R,y1=cy+(a*uy+h*ux)*R,x2=cx+(a*ux+h*uy)*R,y2=cy+(a*uy-h*ux)*R;return "M "+x1+" "+y1+" A "+R+" "+R+" 0 0 0 "+x2+" "+y2+" A "+pr+" "+pr+" 0 "+(a-d>0?1:0)+" 0 "+x1+" "+y1+" Z";}}
+{@body const stars=Array.from({length:30},(_,i)=>({x:8+hash(i,6)*344,y:10+hash(i,8)*181,r:i%6===0?1.5:0.8,opacity:0.25+hash(i,3)*0.6}))}
+{@body const [labState,setLabState]=DIL.useState({caseId:0,cases:[0,1,2].map(()=>({p:{k:0.10,b:0.55,v:0.85,t0:0},noise:1,index:36,reveal:false,A:null,B:null,stage:0,history:[]}))})}
+{@body const [detailOpen,setDetailOpen]=DIL.useState(false)}
+{@body const active=labState.cases[labState.caseId]}
+{@body const scenario=scenarios[labState.caseId]}
+{@body const obs=makeObs(scenario,active.noise)}
+{@body const selected=obs[active.index]}
+{@body const curve=Array.from({length:145},(_,i)=>{const t=-1.8+i*0.025;return {t,f:flux(t,active.p)};})}
+{@body const curveA=active.A?curve.map(o=>({t:o.t,f:flux(o.t,active.A)})):[]}
+{@body const curveB=active.B?curve.map(o=>({t:o.t,f:flux(o.t,active.B)})):[]}
+{@body const truthCurve=active.reveal?curve.map(o=>({t:o.t,f:flux(o.t,scenario.truth)})):[]}
+{@body const allFlux=[...obs,...curve,...curveA,...curveB,...truthCurve].map(o=>o.f)}
+{@body const lowerFlux=Math.min(...allFlux)-0.0008}
+{@body const upperFlux=Math.max(1.001,Math.max(...allFlux)+0.0008)}
+{@body const plotX=t=>38+(t+1.8)/3.6*286}
+{@body const plotY=f=>29+(upperFlux-f)/(upperFlux-lowerFlux)*105}
+{@body const curvePoints=curve.map(o=>plotX(o.t).toFixed(2)+","+plotY(o.f).toFixed(2)).join(" ")}
+{@body const aPoints=curveA.map(o=>plotX(o.t).toFixed(2)+","+plotY(o.f).toFixed(2)).join(" ")}
+{@body const bPoints=curveB.map(o=>plotX(o.t).toFixed(2)+","+plotY(o.f).toFixed(2)).join(" ")}
+{@body const truthPoints=truthCurve.map(o=>plotX(o.t).toFixed(2)+","+plotY(o.f).toFixed(2)).join(" ")}
+{@body const residuals=obs.map(o=>({...o,r:(o.f-flux(o.t,active.p))*1e6}))}
+{@body const residualMax=Math.max(200,...residuals.map(o=>Math.abs(o.r)))*1.12}
+{@body const residualY=r=>192-r/residualMax*25}
+{@body const rmse=Math.sqrt(loss(active.p,obs))*1e6}
+{@body const rmseA=active.A?Math.sqrt(loss(active.A,obs))*1e6:null}
+{@body const rmseB=active.B?Math.sqrt(loss(active.B,obs))*1e6:null}
+{@body const sigma=scenario.sigma*active.noise}
+{@body const chi=sigma>0?rmse*rmse/(sigma*sigma)*73/69:null}
+{@body const orbitX=active.p.v*(selected.t-active.p.t0)}
+{@body const orbitY=-active.p.b}
+{@body const planetActualX=180+orbitX*58}
+{@body const planetX=clamp(planetActualX,16,344)}
+{@body const planetY=104+orbitY*58}
+{@body const planetOutside=planetActualX<16||planetActualX>344}
+{@body const occulted=overlap(Math.hypot(orbitX,orbitY),active.p.k)/Math.PI}
+{@body const occultPath=lensPath(orbitX,orbitY,active.p.k)}
+{@body const contactHalf=Math.sqrt(Math.max(0,Math.pow(1+active.p.k,2)-active.p.b*active.p.b))/active.p.v}
+{@body const transitExists=active.p.b<1+active.p.k}
+{@body const selectedResidual=residuals[active.index].r}
+<column gap={3}>
+<segmented-control value={labState.caseId} onChange={value=>setLabState(prev=>({...prev,caseId:Number(value)}))} options={[{label:"① 入门",value:0},{label:"② 进阶",value:1},{label:"③ 挑战",value:2}]}/>
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center" wrap>
+<title size="sm">观测与拟合</title>
+<badge>{active.reveal?"已揭晓":"盲测中"} · 73 点</badge>
+</row>
+<row gap={3} wrap>
+<text>RMSE <bold>{rmse.toFixed(0)} ppm</bold></text>
+<caption>噪声 σ = {sigma.toFixed(0)} ppm</caption>
+</row>
+<svg viewBox="0 0 344 245" minWidth={280}>
+<rect x={38} y={29} width={286} height={105} fill="currentColor" opacity={0.025}/>
+<line x1={38} y1={plotY(1)} x2={324} y2={plotY(1)} stroke="currentColor" opacity={0.17}/>
+<line x1={38} y1={134} x2={324} y2={134} stroke="currentColor" opacity={0.4}/>
+<line x1={38} y1={29} x2={38} y2={134} stroke="currentColor" opacity={0.4}/>
+<svg-text x={38} y={15} fill="currentColor" font-size={11}>归一化通量</svg-text>
+<svg-text x={322} y={15} fill="currentColor" font-size={10} text-anchor="end">点击任一观测点</svg-text>
+<svg-text x={33} y={34} fill="currentColor" font-size={9} text-anchor="end">{upperFlux.toFixed(3)}</svg-text>
+<svg-text x={33} y={135} fill="currentColor" font-size={9} text-anchor="end">{lowerFlux.toFixed(3)}</svg-text>
+{#if active.A}
+<polyline points={aPoints} fill="none" stroke="#a878cd" stroke-width={1.4} opacity={0.75}/>
+{/if}
+{#if active.B}
+<polyline points={bPoints} fill="none" stroke="#dc9239" stroke-width={1.4} opacity={0.8}/>
+{/if}
+{#if active.reveal}
+<polyline points={truthPoints} fill="none" stroke="#21a77a" stroke-width={2}/>
+{/if}
+<polyline points={curvePoints} fill="none" stroke="#478cf2" stroke-width={2.2}/>
+<line x1={plotX(selected.t)} y1={24} x2={plotX(selected.t)} y2={220} stroke="#e69b37" stroke-width={1} opacity={0.7}/>
+{#each obs as point}
+<circle key={point.i} cx={plotX(point.t)} cy={plotY(point.f)} r={point.i===active.index?4.5:3} fill={point.i===active.index?"#e69b37":"currentColor"} opacity={point.i===active.index?1:0.62} onClick={()=>setLabState(prev=>patchCase(prev,{index:point.i}))}/>
+{/each}
+<svg-text x={38} y={157} fill="currentColor" font-size={11}>残差 · 观测 − 当前拟合</svg-text>
+<svg-text x={324} y={157} fill="currentColor" font-size={9} text-anchor="end">±{residualMax.toFixed(0)} ppm</svg-text>
+<rect x={38} y={167} width={286} height={50} fill="currentColor" opacity={0.025}/>
+<line x1={38} y1={192} x2={324} y2={192} stroke="currentColor" opacity={0.3}/>
+<svg-text x={30} y={195} fill="currentColor" font-size={9} text-anchor="end">0</svg-text>
+{#each residuals as point}
+<circle key={point.i} cx={plotX(point.t)} cy={residualY(point.r)} r={point.i===active.index?4:2.6} fill={point.i===active.index?"#e69b37":"#5997c5"} onClick={()=>setLabState(prev=>patchCase(prev,{index:point.i}))}/>
+{/each}
+{#each [-1.8,-0.9,0,0.9,1.8] as tick}
+<line x1={plotX(tick)} y1={219} x2={plotX(tick)} y2={223} stroke="currentColor" opacity={0.4}/>
+<svg-text x={plotX(tick)} y={237} text-anchor="middle" fill="currentColor" font-size={10}>{tick.toFixed(1)}</svg-text>
+{/each}
+</svg>
+<row gap={3} wrap>
+<caption>● 观测</caption>
+<caption><text>🔵 当前</text></caption>
+{#if active.A}<caption>🟣 A</caption>{/if}
+{#if active.B}<caption>🟠 B</caption>{/if}
+{#if active.reveal}<caption>🟢 真值</caption>{/if}
+<caption>横轴：时间 / h</caption>
+</row>
+<slider label={"观测时刻 "+selected.t.toFixed(2)+" h"} min={0} max={72} step={1} value={active.index} onChange={value=>setLabState(prev=>patchCase(prev,{index:Math.round(Number(value))}))}/>
+<row gap={2} wrap>
+<button onClick={()=>setLabState(prev=>patchCase(prev,{index:Math.max(0,prev.cases[prev.caseId].index-1)}))}>← 前一点</button>
+<button onClick={()=>setLabState(prev=>patchCase(prev,{index:Math.min(72,prev.cases[prev.caseId].index+1)}))}>后一点 →</button>
+<button onClick={()=>setLabState(prev=>patchCase(prev,{index:clamp(Math.round((prev.cases[prev.caseId].p.t0+1.8)/0.05),0,72)}))}>拟合中心</button>
+</row>
+<caption>所选通量 {selected.f.toFixed(6)} · 残差 {selectedResidual.toFixed(0)} ppm</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" wrap>
+<title size="sm">星盘 · 当前模型</title>
+<caption>遮光 {(occulted*100).toFixed(3)}%</caption>
+</row>
+<svg viewBox="0 0 360 202" minWidth={280}>
+<rect x={0} y={0} width={360} height={202} rx={12} fill="#091223"/>
+{#each stars as star, index}
+<circle key={index} cx={star.x} cy={star.y} r={star.r} fill="#dce6ff" opacity={star.opacity}/>
+{/each}
+<circle cx={180} cy={104} r={79} fill="#ffcf6a" opacity={0.025}/>
+<circle cx={180} cy={104} r={73} fill="#ffcf6a" opacity={0.045}/>
+<circle cx={180} cy={104} r={67} fill="#ffcf6a" opacity={0.075}/>
+<circle cx={180} cy={104} r={62} fill="#ffcf6a" opacity={0.15}/>
+<circle cx={180} cy={104} r={58} fill="#ffe5a0"/>
+<line x1={18} y1={planetY} x2={342} y2={planetY} stroke="#64cce7" stroke-width={1.1} opacity={0.85}/>
+<polygon points={"342,"+planetY+" 335,"+(planetY-3)+" 335,"+(planetY+3)} fill="#64cce7"/>
+<line x1={180} y1={104} x2={180} y2={planetY} stroke="#8d702a" stroke-width={1}/>
+<circle cx={180} cy={104} r={1.8} fill="#8d702a"/>
+<circle cx={planetX} cy={planetY} r={active.p.k*58} fill="#26395d" stroke="#8aa9d7" stroke-width={0.8}/>
+{#if occultPath!==""}
+<path d={occultPath} fill="#6d47b5" opacity={0.96}/>
+{/if}
+<svg-text x={14} y={20} fill="#dae7ff" font-size={11}>t = {selected.t.toFixed(2)} h</svg-text>
+<svg-text x={346} y={20} text-anchor="end" fill="#9edff0" font-size={11}>运动方向 →</svg-text>
+<svg-text x={14} y={187} fill="#cad6ed" font-size={10}>均匀亮度 · R★ = 1</svg-text>
+<svg-text x={346} y={187} text-anchor="end" fill="#cad6ed" font-size={10}>b = {active.p.b.toFixed(3)}</svg-text>
+</svg>
+<row gap={3} wrap>
+<caption>🟡 恒星</caption>
+<caption>🔵 行星</caption>
+<caption>🟣 相交遮掩区</caption>
+</row>
+{#if planetOutside}
+<caption>行星已在视野外；边缘标记仅指示方向，遮光仍按真实位置计算。</caption>
+{/if}
+{#if !transitExists}
+<badge>当前轨迹不凌星：b ≥ 1 + k</badge>
+{:else if active.p.b>1-active.p.k}
+<badge>当前为擦边凌星：没有完全入盘阶段</badge>
+{:else}
+<caption>预测第一至第四接触：{(active.p.t0-contactHalf).toFixed(3)} ～ {(active.p.t0+contactHalf).toFixed(3)} h</caption>
+{/if}
+<divider/>
+<row justify="between" wrap>
+<title size="xs">手动调参</title>
+<caption>调参后重启寻优阶段</caption>
+</row>
+{#each paramDefs as field}
+<slider key={field.key} label={field.label+" = "+active.p[field.key].toFixed(4)+(field.unit?" "+field.unit:"")} min={field.min} max={field.max} step={field.step} value={active.p[field.key]} onChange={value=>setLabState(prev=>changeFit(prev,field.key,value))}/>
+{/each}
+<row gap={2} wrap>
+<button onClick={()=>setLabState(prev=>setPreset(prev,initialFit))}>均衡起点</button>
+<button onClick={()=>setLabState(prev=>setPreset(prev,{k:0.10,b:0.10,v:0.85,t0:0}))}>近中心起点</button>
+<button onClick={()=>setLabState(prev=>setPreset(prev,{k:0.10,b:0.95,v:0.85,t0:0}))}>擦边起点</button>
+</row>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<row justify="between" wrap>
+<title size="sm">有界局部寻优</title>
+<badge>{active.stage}/4 阶段</badge>
+</row>
+<row gap={3} wrap>
+<text><bold>{rmse.toFixed(1)}</bold> ppm</text>
+<caption>约化 χ²：{chi===null?"—（零噪声）":chi.toFixed(2)}</caption>
+</row>
+<progress label="搜索阶段" value={active.stage} max={4}/>
+<row gap={2} wrap>
+{#if active.stage<4}
+<button onClick={()=>setLabState(prev=>searchLocal(prev,prev.cases[prev.caseId].stage))}>{active.stage+1} · {levels[active.stage].name}（625 网格点）</button>
+{:else}
+<badge>四阶段完成 · 可重跑微调或更换起点</badge>
+{/if}
+{#if active.stage>0}
+<button onClick={()=>setLabState(prev=>searchLocal(prev,Math.max(0,prev.cases[prev.caseId].stage-1)))}>重跑上一级</button>
+{/if}
+</row>
+<caption>每次固定中心、四参数各取 5 点；最多 45,625 次测光模型评估，只接受不增误差的解。</caption>
+{#if active.history.length>0}
+<column gap={1}>
+{#each active.history as entry, index}
+<row key={index} justify="between" gap={2}>
+<caption>{index+1} · {entry.name}</caption>
+<caption>{entry.before.toFixed(1)} → {entry.after.toFixed(1)} ppm</caption>
+</row>
+{/each}
+</column>
+{/if}
+<divider/>
+<title size="xs">A / B 参数快照</title>
+<caption>叠线及误差均使用当前观测；只保存四个拟合参数，不改变噪声。</caption>
+<row gap={2} wrap align="center">
+<button onClick={()=>setLabState(prev=>patchCase(prev,{A:{...prev.cases[prev.caseId].p}}))}>保存 A</button>
+{#if active.A}
+<button onClick={()=>setLabState(prev=>setPreset(prev,prev.cases[prev.caseId].A))}>回读 A</button>
+<button onClick={()=>setLabState(prev=>patchCase(prev,{A:null}))}>清除 A</button>
+<caption>🟣 {rmseA.toFixed(1)} ppm</caption>
+{:else}
+<caption>A 未保存</caption>
+{/if}
+</row>
+<row gap={2} wrap align="center">
+<button onClick={()=>setLabState(prev=>patchCase(prev,{B:{...prev.cases[prev.caseId].p}}))}>保存 B</button>
+{#if active.B}
+<button onClick={()=>setLabState(prev=>setPreset(prev,prev.cases[prev.caseId].B))}>回读 B</button>
+<button onClick={()=>setLabState(prev=>patchCase(prev,{B:null}))}>清除 B</button>
+<caption>🟠 {rmseB.toFixed(1)} ppm</caption>
+{:else}
+<caption>B 未保存</caption>
+{/if}
+</row>
+{#if active.A&&active.B}
+<text>{Math.abs(rmseA-rmseB)<0.05?"A、B 的 RMSE 几乎相同":rmseA<rmseB?"A 对当前观测拟合更好":"B 对当前观测拟合更好"}。</text>
+{/if}
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<row justify="between" wrap>
+<title size="sm">实验条件与揭晓</title>
+<badge>{scenario.label} · 示例数据</badge>
+</row>
+<slider label={"固定噪声倍率 ×"+active.noise.toFixed(2)+" · σ "+sigma.toFixed(0)+" ppm"} min={0} max={2} step={0.05} value={active.noise} onChange={value=>setLabState(prev=>patchCase(prev,{noise:Number(value),stage:0,history:[]}))}/>
+<row gap={2} wrap>
+<button onClick={()=>setLabState(prev=>patchCase(prev,{noise:0,stage:0,history:[]}))}>无噪声</button>
+<button onClick={()=>setLabState(prev=>patchCase(prev,{noise:1,stage:0,history:[]}))}>标准噪声</button>
+<button onClick={()=>setLabState(prev=>patchCase(prev,{noise:2,stage:0,history:[]}))}>双倍噪声</button>
+</row>
+<caption>固定种子高斯伪噪声；倍率只缩放同一组噪声，不重新抽样。三组独立保留进度。</caption>
+<row gap={2} wrap>
+{#if !active.reveal}
+<button onClick={()=>setLabState(prev=>patchCase(prev,{reveal:true}))}>揭晓本组真值</button>
+{:else}
+<button onClick={()=>setLabState(prev=>patchCase(prev,{reveal:false}))}>收起真值</button>
+{/if}
+<button onClick={()=>setLabState(prev=>patchCase(prev,{p:{...initialFit},noise:1,index:36,reveal:false,A:null,B:null,stage:0,history:[]}))}>重置本组</button>
+</row>
+{#if active.reveal}
+<table>
+<table-row>
+<table-cell>参数</table-cell>
+<table-cell>当前拟合</table-cell>
+<table-cell>真值</table-cell>
+<table-cell>偏差</table-cell>
+</table-row>
+{#each paramDefs as field}
+<table-row key={field.key}>
+<table-cell>{field.key==="t0"?"t₀":field.key}</table-cell>
+<table-cell>{active.p[field.key].toFixed(4)}</table-cell>
+<table-cell>{scenario.truth[field.key].toFixed(4)}</table-cell>
+<table-cell>{(active.p[field.key]-scenario.truth[field.key]>=0?"+":"")+(active.p[field.key]-scenario.truth[field.key]).toFixed(4)}</table-cell>
+</table-row>
+{/each}
+</table>
+<caption>绿色曲线为无噪声真值；噪声下最低 RMSE 不一定对应真实参数，擦边凌星尤其存在参数简并。</caption>
+{/if}
+<button onClick={()=>setDetailOpen(prev=>!prev)}>{detailOpen?"收起模型与规则":"模型与规则"}</button>
+{#if detailOpen}
+<column gap={2}>
+<text>恒星半径设为 1，行星匀速直线运动。所有曝光均视为瞬时采样；无临边昏暗、星斑及其他系统误差。</text>
+<text>\(d(t)=\sqrt{b^2+[v(t-t_0)]^2}\)，\(F(t)=1-A(d,k)/\pi\)。</text>
+<text>当 \(d\ge 1+k\)，\(A=0\)；当 \(d\le 1-k\)，\(A=\pi k^2\)。部分相交时：</text>
+<math display tex={"A=\\cos^{-1}\\!\\left(\\frac{d^2+1-k^2}{2d}\\right)+k^2\\cos^{-1}\\!\\left(\\frac{d^2+k^2-1}{2dk}\\right)-\\frac12\\sqrt{(-d+1+k)(d+1-k)(d-1+k)(d+1+k)}"}/>
+<text>观测为 \(F_i=F(t_i)+\sigma z_i\)。73 点等间隔覆盖 −1.8 至 +1.8 h；三组使用不同真值及固定噪声种子。</text>
+<text>RMSE 为全部观测点的均方根残差；约化 χ² 使用 69 个自由度。零噪声时不计算 χ²。</text>
+<text>搜索范围：k 为 0.025–0.22，b 为 0–1.18，v 为 0.35–1.65 R★/h，t₀ 为 ±0.5 h。每一级各维取中心加 −2、−1、0、1、2 倍步长，越界截断。</text>
+<table>
+<table-row><table-cell>级别</table-cell><table-cell>Δk / Δb</table-cell><table-cell>Δv / Δt₀</table-cell></table-row>
+{#each levels as level}
+<table-row key={level.name}>
+<table-cell>{level.name}</table-cell>
+<table-cell>{level.delta.k} / {level.delta.b}</table-cell>
+<table-cell>{level.delta.v} / {level.delta.t0}</table-cell>
+</table-row>
+{/each}
+</table>
+<caption>搜索是局部网格，不提供全局最优或置信区间保证；可用不同起点与 A/B 比较。图轴自动适配，保存快照后可能改变纵轴范围。重置清空本组快照和历史，但确定性观测可完全复现。</caption>
+</column>
+{/if}
+</column>
+</card>
+</column>

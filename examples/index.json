@@ -1,0 +1,34 @@
+[
+  {
+    "id": "waves",
+    "title": "双源水波干涉"
+  },
+  {
+    "id": "microgrid",
+    "title": "海岛微电网"
+  },
+  {
+    "id": "delivery",
+    "title": "城市配送"
+  },
+  {
+    "id": "factory",
+    "title": "柔性产线"
+  },
+  {
+    "id": "transit",
+    "title": "凌星曲线反演"
+  },
+  {
+    "id": "arm",
+    "title": "双连杆轨迹规划"
+  },
+  {
+    "id": "metro",
+    "title": "列车运行图重排"
+  },
+  {
+    "id": "district",
+    "title": "退台街区生成器"
+  }
+]

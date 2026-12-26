@@ -1,0 +1,241 @@
+## 城市配送调度模拟
+
+{@body const [peak,setPeak] = DIL.useState(1)}
+{@body const [capacityFactor,setCapacityFactor] = DIL.useState(1)}
+{@body const [strategy,setStrategy] = DIL.useState("cost")}
+{@body const [closedWarehouses,setClosedWarehouses] = DIL.useState([])}
+{@body const [selectedZone,setSelectedZone] = DIL.useState("z5")}
+{@body const [selectedWarehouse,setSelectedWarehouse] = DIL.useState("A")}
+{@body const [showDetails,setShowDetails] = DIL.useState(false)}
+{@body const warehouses = [{id:"A",name:"西北仓",x:75,y:88,stock:190,dispatch:230},{id:"B",name:"东北仓",x:280,y:95,stock:120,dispatch:185},{id:"C",name:"南部仓",x:175,y:280,stock:100,dispatch:170}]}
+{@body const zones = [{id:"z1",name:"北苑",x:35,y:28,demand:48},{id:"z2",name:"科创",x:175,y:25,demand:62},{id:"z3",name:"东港",x:325,y:35,demand:45},{id:"z4",name:"西城",x:30,y:175,demand:58},{id:"z5",name:"中心",x:180,y:160,demand:76},{id:"z6",name:"东城",x:330,y:180,demand:51},{id:"z7",name:"西南",x:65,y:285,demand:65},{id:"z8",name:"东南",x:290,y:300,demand:55}]}
+{@body const distances = [[6,13,25,10,14,28,19,29],[27,13,5,28,16,9,30,20],[28,27,33,17,12,20,8,10]]}
+{@body const routeLimits = [[50,40,22,48,42,20,30,20],[20,45,48,20,44,50,20,35],[20,22,18,35,55,36,55,50]]}
+{@body const routes = warehouses.flatMap((w,h)=>zones.map((z,j)=>({id:w.id+"-"+z.id,h,j,km:distances[h][j],rate:[0.55,0.50,0.48][h]+(j%3)*0.04,cap:routeLimits[h][j]})))}
+{@body const transfers = [{id:"AB",from:0,to:1,km:22,rate:0.22,cap:35},{id:"BA",from:1,to:0,km:22,rate:0.22,cap:35},{id:"AC",from:0,to:2,km:23,rate:0.22,cap:30},{id:"CA",from:2,to:0,km:23,rate:0.22,cap:30},{id:"BC",from:1,to:2,km:22,rate:0.22,cap:32},{id:"CB",from:2,to:1,km:22,rate:0.22,cap:32}]}
+{@body const allocate = (mode,mult,factor,closed) => { const online=warehouses.map(w=>!closed.includes(w.id)); const demand=zones.map(z=>Math.round(z.demand*mult)); const remaining=demand.slice(); const stock=warehouses.map((w,i)=>online[i]?w.stock:0); const dispatch=warehouses.map((w,i)=>online[i]?Math.floor(w.dispatch*factor):0); const used=[0,0,0]; const inbound=[0,0,0]; const outbound=[0,0,0]; const routeCap=routes.map(r=>online[r.h]?Math.floor(r.cap*factor):0); const transferCap=transfers.map(t=>online[t.from]&&online[t.to]?Math.floor(t.cap*factor):0); const routeFlow=routes.map(()=>0); const transferFlow=transfers.map(()=>0); const replenished=routes.map(()=>0); const zoneCost=zones.map(()=>0); let cost=0; let batches=0; for(let step=0;step<6000;step++){ let best=null; for(let e=0;e<routes.length;e++){ const r=routes[e]; if(remaining[r.j]<=0||routeCap[e]<=0||used[r.h]>=dispatch[r.h])continue; for(let donor=0;donor<3;donor++){ if(!online[donor]||stock[donor]<=0)continue; const t=donor===r.h?-1:transfers.findIndex(a=>a.from===donor&&a.to===r.h); if(donor!==r.h&&(t<0||transferCap[t]<=0||used[donor]>=dispatch[donor]))continue; const unit=r.km*r.rate+(t<0?0:transfers[t].km*transfers[t].rate); const q=Math.min(5,remaining[r.j],routeCap[e],stock[donor],dispatch[r.h]-used[r.h],t<0?Infinity:transferCap[t],t<0?Infinity:dispatch[donor]-used[donor]); if(q<=0)continue; const fill=(demand[r.j]-remaining[r.j])/Math.max(1,demand[r.j]); const pressure=used[r.h]/Math.max(1,dispatch[r.h])+(t<0?0:used[donor]/Math.max(1,dispatch[donor])); const score=unit+(mode==="balanced"?30*fill+8*pressure:0); if(!best||score<best.score-1e-9)best={e,donor,t,q,unit,score}; } } if(!best)break; const b=best; const r=routes[b.e]; stock[b.donor]-=b.q; used[r.h]+=b.q; routeCap[b.e]-=b.q; routeFlow[b.e]+=b.q; remaining[r.j]-=b.q; if(b.t>=0){used[b.donor]+=b.q; transferCap[b.t]-=b.q; transferFlow[b.t]+=b.q; replenished[b.e]+=b.q; inbound[r.h]+=b.q; outbound[b.donor]+=b.q;} cost+=b.unit*b.q; zoneCost[r.j]+=b.unit*b.q; batches++; } const missing=remaining.reduce((a,b)=>a+b,0); const total=demand.reduce((a,b)=>a+b,0); return {mode,demand,remaining,stock,dispatch,used,inbound,outbound,routeFlow,transferFlow,replenished,zoneCost,cost,missing,total,served:total-missing,moved:transferFlow.reduce((a,b)=>a+b,0),batches}; }}
+{@body const costResult = allocate("cost",peak,capacityFactor,closedWarehouses)}
+{@body const balancedResult = allocate("balanced",peak,capacityFactor,closedWarehouses)}
+{@body const result = strategy==="cost"?costResult:balancedResult}
+{@body const selectedZoneIndex = zones.findIndex(z=>z.id===selectedZone)}
+{@body const selectedZoneData = zones[selectedZoneIndex]}
+{@body const selectedWarehouseIndex = warehouses.findIndex(w=>w.id===selectedWarehouse)}
+{@body const selectedWarehouseData = warehouses[selectedWarehouseIndex]}
+{@body const money = n => n.toFixed(2)}
+{@body const percent = (a,b) => b>0?Math.round(a/b*100):0}
+{@body const arrow = (x1,y1,x2,y2) => { const dx=x2-x1,dy=y2-y1,len=Math.max(1,Math.hypot(dx,dy)),ux=dx/len,uy=dy/len,x=x1+dx*0.72,y=y1+dy*0.72; return `${x+ux*5},${y+uy*5} ${x-ux*4-uy*3},${y-uy*4+ux*3} ${x-ux*4+uy*3},${y-uy*4-ux*3}`; }}
+{@body const transferPath = t => { const a=warehouses[t.from],b=warehouses[t.to],dx=b.x-a.x,dy=b.y-a.y,len=Math.max(1,Math.hypot(dx,dy)); return `M ${a.x} ${a.y} Q ${(a.x+b.x)/2-dy/len*22} ${(a.y+b.y)/2+dx/len*22} ${b.x} ${b.y}`; }}
+
+<column gap={3}>
+<card padding={3}>
+<row justify="between" align="center" wrap>
+<title size="sm">当前分配</title>
+<badge>{strategy==="cost"?"费用优先":"均衡服务"}</badge>
+</row>
+<grid columns={2}>
+<column gap={0}>
+<caption>完成 / 需求 · 单</caption>
+<title size="lg">{result.served} / {result.total}</title>
+</column>
+<column gap={0}>
+<caption>未满足 · 单</caption>
+<title size="lg">{result.missing}</title>
+</column>
+<column gap={0}>
+<caption>配送成本 · 元</caption>
+<bold>¥{money(result.cost)}</bold>
+</column>
+<column gap={0}>
+<caption>跨仓补货 · 单</caption>
+<bold>{result.moved}</bold>
+</column>
+</grid>
+<caption>示例单日数据。成本含末端配送及跨仓运输，不含固定费用与缺口罚金。</caption>
+</card>
+
+<card padding={3}>
+<row justify="between" align="center">
+<title size="sm">调度条件</title>
+<button onClick={()=>{setPeak(1);setCapacityFactor(1);setStrategy("cost");setClosedWarehouses([]);setSelectedZone("z5");setSelectedWarehouse("A");setShowDetails(false);}}>复位</button>
+</row>
+<column gap={3}>
+<slider label={"高峰需求 ×"+peak.toFixed(2)} min={0.6} max={2} step={0.05} value={peak} onChange={setPeak}/>
+<slider label={"运力 ×"+capacityFactor.toFixed(2)} min={0.4} max={1.8} step={0.05} value={capacityFactor} onChange={setCapacityFactor}/>
+<select label="调度策略" value={strategy} onChange={setStrategy} options={[{label:"费用优先",value:"cost"},{label:"均衡服务",value:"balanced"}]}/>
+<column gap={1}>
+<label>仓库停运</label>
+<row wrap gap={3}>
+{#each warehouses as w}
+<checkbox key={w.id} checked={closedWarehouses.includes(w.id)} onChange={checked=>setClosedWarehouses(prev=>checked?[...prev,w.id]:prev.filter(id=>id!==w.id))}>{w.id} 仓</checkbox>
+{/each}
+</row>
+</column>
+</column>
+<caption>运力同步缩放末端线路、跨仓线路和仓库出库上限；库存不变。停运仓的库存、收货与出库均不可用。</caption>
+</card>
+
+<card padding={2}>
+<column gap={2}>
+<title size="sm">城市配送地图</title>
+<row wrap gap={2}>
+<badge>蓝线：末端配送</badge>
+<badge>橙虚线：跨仓补货</badge>
+</row>
+<caption>线越粗订单越多；末端箭头指向片区。紫色为选定片区线路，选定仓库相关线路保持高亮。仅绘制有订单的线路。</caption>
+<svg viewBox="0 0 360 335">
+<rect x={1} y={1} width={358} height={333} rx={12} fill="none" stroke="#94a3b8" opacity={0.35}/>
+<path d="M 5 65 L 355 65 M 5 225 L 355 225 M 125 5 L 125 330 M 235 5 L 235 330" fill="none" stroke="#94a3b8" stroke-width={9} opacity={0.10}/>
+{#each routes as route, e}
+{#if result.routeFlow[e]>0}
+<line x1={warehouses[route.h].x} y1={warehouses[route.h].y} x2={zones[route.j].x} y2={zones[route.j].y} stroke={zones[route.j].id===selectedZone?"#8b5cf6":"#3182ce"} stroke-width={1+result.routeFlow[e]/9} opacity={zones[route.j].id===selectedZone||warehouses[route.h].id===selectedWarehouse?0.85:0.16}/>
+<polygon points={arrow(warehouses[route.h].x,warehouses[route.h].y,zones[route.j].x,zones[route.j].y)} fill={zones[route.j].id===selectedZone?"#8b5cf6":"#3182ce"} opacity={zones[route.j].id===selectedZone||warehouses[route.h].id===selectedWarehouse?1:0.25}/>
+{/if}
+{/each}
+{#each transfers as transfer, t}
+{#if result.transferFlow[t]>0}
+<path d={transferPath(transfer)} fill="none" stroke="#d97706" stroke-width={1+result.transferFlow[t]/9} stroke-dasharray="5 4" opacity={warehouses[transfer.from].id===selectedWarehouse||warehouses[transfer.to].id===selectedWarehouse?0.95:0.35}/>
+{/if}
+{/each}
+{#each zones as zone, j}
+<g onClick={()=>setSelectedZone(zone.id)}>
+<circle cx={zone.x} cy={zone.y} r={zone.id===selectedZone?17:14} fill={result.remaining[j]>0?"#fff1f2":"#ecfdf5"} stroke={zone.id===selectedZone?"#8b5cf6":result.remaining[j]>0?"#e11d48":"#059669"} stroke-width={zone.id===selectedZone?3:1.5}/>
+<svg-text x={zone.x} y={zone.y+4} text-anchor="middle" fill="#334155" font-size={11}>{j+1}</svg-text>
+<svg-text x={zone.x} y={zone.y+29} text-anchor="middle" fill="currentColor" font-size={11}>{zone.name}</svg-text>
+</g>
+{/each}
+{#each warehouses as w}
+<g onClick={()=>setSelectedWarehouse(w.id)}>
+<rect x={w.x-17} y={w.y-15} width={34} height={30} rx={5} fill={closedWarehouses.includes(w.id)?"#e2e8f0":"#dbeafe"} stroke={w.id===selectedWarehouse?"#7c3aed":"#2563eb"} stroke-width={w.id===selectedWarehouse?3:1.5}/>
+<svg-text x={w.x} y={w.y+5} text-anchor="middle" font-size={14} fill="#1e3a8a">{w.id}</svg-text>
+<svg-text x={w.x} y={w.y+29} text-anchor="middle" fill="currentColor" font-size={11}>{closedWarehouses.includes(w.id)?"已停运":w.name}</svg-text>
+</g>
+{/each}
+</svg>
+<caption>圆点为片区：红边有缺口、绿边已满足；方块为仓库。地图位置及线路距离均为示例，不对应真实路网。</caption>
+<select label="查看片区" value={selectedZone} onChange={setSelectedZone} options={zones.map((z,j)=>({label:(j+1)+" · "+z.name,value:z.id}))}/>
+<select label="高亮仓库" value={selectedWarehouse} onChange={setSelectedWarehouse} options={warehouses.map(w=>({label:w.id+" · "+w.name,value:w.id}))}/>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<row justify="between" align="center">
+<title size="sm">{selectedZoneData.name} · 片区明细</title>
+<badge>{result.remaining[selectedZoneIndex]>0?"有缺口":"已满足"}</badge>
+</row>
+<text>需求 **{result.demand[selectedZoneIndex]}** 单，已配 **{result.demand[selectedZoneIndex]-result.remaining[selectedZoneIndex]}** 单，缺口 **{result.remaining[selectedZoneIndex]}** 单。</text>
+<text>归属成本 **¥{money(result.zoneCost[selectedZoneIndex])}**，含服务该片区的跨仓费用。</text>
+<table>
+<table-row>
+<table-cell>末端仓</table-cell>
+<table-cell>距离 / 单价</table-cell>
+<table-cell>分配 / 容量</table-cell>
+</table-row>
+{#each routes.filter(r=>r.j===selectedZoneIndex) as route}
+<table-row>
+<table-cell>{warehouses[route.h].id}{closedWarehouses.includes(warehouses[route.h].id)?" 停运":""}</table-cell>
+<table-cell>{route.km} km<br/>¥{money(route.km*route.rate)}/单</table-cell>
+<table-cell>{result.routeFlow[route.h*8+route.j]} / {closedWarehouses.includes(warehouses[route.h].id)?0:Math.floor(route.cap*capacityFactor)}<br/>补货 {result.replenished[route.h*8+route.j]} 单</table-cell>
+</table-row>
+{/each}
+</table>
+<caption>“补货”是该末端仓所配订单中，实际由其他仓提供库存的部分，不重复计入完成量。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={3}>
+<title size="sm">仓库利用率</title>
+{#each warehouses as w, h}
+<column gap={1}>
+<row justify="between" wrap>
+<bold>{w.id} · {w.name}</bold>
+<text>{closedWarehouses.includes(w.id)?"停运":percent(result.used[h],result.dispatch[h])+"%"} · {result.used[h]} / {result.dispatch[h]}</text>
+</row>
+<progress value={result.used[h]} max={Math.max(1,result.dispatch[h])} label={w.name+"出库利用率"}/>
+<caption>可用余库 {result.stock[h]} · 补入 {result.inbound[h]} · 补出 {result.outbound[h]} 单</caption>
+</column>
+{/each}
+<caption>出库量 = 末端配送 + 向其他仓补货。同一补货订单会占用供货仓和末端仓各一次出库运力。停运仓库存冻结，不列入可用余库。</caption>
+<divider/>
+<text>**{selectedWarehouseData.id} 仓关联跨仓线路**</text>
+<table>
+<table-row>
+<table-cell>方向</table-cell>
+<table-cell>距离 / 单价</table-cell>
+<table-cell>分配 / 容量</table-cell>
+</table-row>
+{#each transfers.filter(t=>t.from===selectedWarehouseIndex||t.to===selectedWarehouseIndex) as transfer}
+<table-row>
+<table-cell>{warehouses[transfer.from].id} → {warehouses[transfer.to].id}</table-cell>
+<table-cell>{transfer.km} km<br/>¥{money(transfer.km*transfer.rate)}/单</table-cell>
+<table-cell>{result.transferFlow[transfers.findIndex(t=>t.id===transfer.id)]} / {closedWarehouses.includes(warehouses[transfer.from].id)||closedWarehouses.includes(warehouses[transfer.to].id)?0:Math.floor(transfer.cap*capacityFactor)}</table-cell>
+</table-row>
+{/each}
+</table>
+<caption>双向线路分别限额；跨仓仅允许一跳，并与后续末端配送同时预留，不产生悬空补货。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<title size="sm">两种策略 · 同条件重算</title>
+<caption>使用当前需求、停运及运力配置。费用优先是对照组，不是固定初始场景。</caption>
+<table>
+<table-row>
+<table-cell>指标</table-cell>
+<table-cell>费用优先</table-cell>
+<table-cell>均衡服务</table-cell>
+</table-row>
+<table-row>
+<table-cell>完成 / 单</table-cell>
+<table-cell>{costResult.served}</table-cell>
+<table-cell>{balancedResult.served}</table-cell>
+</table-row>
+<table-row>
+<table-cell>缺口 / 单</table-cell>
+<table-cell>{costResult.missing}</table-cell>
+<table-cell>{balancedResult.missing}</table-cell>
+</table-row>
+<table-row>
+<table-cell>成本 / 元</table-cell>
+<table-cell>{money(costResult.cost)}</table-cell>
+<table-cell>{money(balancedResult.cost)}</table-cell>
+</table-row>
+<table-row>
+<table-cell>均单 / 元</table-cell>
+<table-cell>{costResult.served?money(costResult.cost/costResult.served):"—"}</table-cell>
+<table-cell>{balancedResult.served?money(balancedResult.cost/balancedResult.served):"—"}</table-cell>
+</table-row>
+<table-row>
+<table-cell>补货 / 单</table-cell>
+<table-cell>{costResult.moved}</table-cell>
+<table-cell>{balancedResult.moved}</table-cell>
+</table-row>
+</table>
+<title size="xs">片区完成率 · %</title>
+<Chart content={{chartType:"bar",xKey:"name",series:[{dataKey:"cost",label:"费用优先",valueSuffix:"%"},{dataKey:"balanced",label:"均衡服务",valueSuffix:"%"}],data:zones.map((z,j)=>({name:z.name,cost:percent(costResult.demand[j]-costResult.remaining[j],costResult.demand[j]),balanced:percent(balancedResult.demand[j]-balancedResult.remaining[j],balancedResult.demand[j])}))}}/>
+<caption>比较总成本时需同时看完成量与片区覆盖：较便宜可能只是少送了订单。</caption>
+</column>
+</card>
+
+<card padding={3}>
+<column gap={2}>
+<switch checked={showDetails} onChange={setShowDetails}>算法与数据口径</switch>
+{#if showDetails}
+<title size="sm">可运行的增量贪心分配</title>
+<text>本页由原生 JavaScript 的 **allocate** 函数计算，控制项变化即从初始库存重算；不是预设结果表，也不宣称最优。</text>
+<text>**1. 初始化。** 需求按高峰倍率四舍五入；仓库出库上限及各线路容量按运力倍率向下取整。停运仓及其关联线路有效容量归零。</text>
+<text>**2. 枚举可行路径。** 每轮检查全部“供货仓 → 片区”和“供货仓 → 中转仓 → 片区”。必须同时有库存、片区余需、末端线路余量、仓库出库余量；跨仓路径还需跨仓线路及供货仓出库余量。</text>
+<text>**3. 评分选路。** 费用优先选单位运输成本最低的路径。均衡服务选“单位成本 + 30 × 片区已满足比例 + 8 × 路径仓库利用率之和”最低的路径。30、8 是示例权重，倾向先服务完成率较低的片区并分散仓库负载，不构成公平性保证。</text>
+<text>**4. 扣减资源。** 每批最多 5 单，取所有相关余量的最小值；同步扣减供货库存、线路容量、仓库出库容量及片区余需，累计运输成本。跨仓库存即时进入末端配送，不留中转库存。</text>
+<text>**5. 终止。** 无可行路径即停止，其余需求记为缺口。相同评分按片区线路、供货仓的固定枚举顺序决胜；最多 6000 轮，本页参数范围内足够分完所有可能批次。</text>
+<divider/>
+<text>**费用口径：** 每条线路单价 = 距离 × 单位费用。末端单位费用按仓库与片区设为 0.48–0.63 元/(单·km)；跨仓为 0.22 元/(单·km)。所有容量单位均为单/日。</text>
+<text>**库存与限制：** A/B/C 初始库存为 190/120/100 单；基础出库上限为 230/185/170 单。8 个片区基础需求合计 460 单，库存合计 410 单，因此初始场景至少缺 50 单。无车辆整车、时窗、路程时间、多跳转运或跨日库存模型。</text>
+<text>**局限：** 这是共享资源约束下的局部贪心算法；批量、评分和早期占用可能导致后续缺口，不能证明最低成本或最高完成量。未满足量既可能来自库存不足，也可能来自停运、线路或出库瓶颈。</text>
+<caption>当前运行：{result.batches} 批；库存非负、线路不超容、出库不超限。所有演算均在本地完成，无外部请求。</caption>
+{/if}
+</column>
+</card>
+</column>

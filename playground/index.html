@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nous Intelligent UI · 交互实验室</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/playground/style.css">
+  <script type="module" src="/playground/main.js"></script>
+</head>
+<body>
+  <header>
+    <h1><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="0" y="0" width="32" height="32" rx="9" fill="#ec8e4d"/>
+      <path d="M8 23V9l16 14V9" fill="none" stroke="#fffaf2" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg>Nous Intelligent UI</h1>
+    <label class="picker"><select id="demo" aria-label="选择示例" disabled><option>加载中…</option></select></label>
+    <div class="actions">
+      <label class="picker"><select id="speed" aria-label="播放速度">
+        <option value="0.5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option><option value="4">4×</option>
+      </select></label>
+      <button id="play" class="primary" disabled>模拟流式</button>
+      <button id="finish" hidden>完成</button>
+      <button id="reset" title="恢复原始示例" disabled>重置</button>
+    </div>
+  </header>
+  <main>
+    <section class="editor">
+      <nav aria-label="编辑面板">
+        <button id="codeTab" aria-pressed="true">DIL 源码</button>
+        <button id="stateTab" aria-pressed="false">组件状态</button>
+        <button id="copy" class="end" disabled>复制</button>
+      </nav>
+      <div class="codearea">
+        <pre id="lines" aria-hidden="true"></pre>
+        <textarea id="code" aria-label="DIL 源码" spellcheck="false" autocapitalize="off" wrap="off" disabled></textarea>
+      </div>
+      <pre id="state" hidden>{}</pre>
+    </section>
+    <section class="preview">
+      <div class="bar"><h2>实时预览</h2><output id="status" role="status"></output></div>
+      <progress value="0" max="1" hidden aria-label="流式渲染进度"></progress>
+      <div class="viewport"><div id="answer"></div></div>
+    </section>
+  </main>
+</body>
+</html>
