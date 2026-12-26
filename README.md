@@ -1,10 +1,14 @@
-# Nous Intelligent UI
+# Intelligent UI
 
 把模型输出中的 Markdown、公式、表格、SVG 和交互控件渲染到浏览器对话中。每条消息可以在生成时交互，并独立保存命名状态。SDK 自带 DIL 编译器、72 个组件、Worker 运行时和 AppBlock 沙箱。
 
+[下载 v0.1.0 浏览器构建与示例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [版本说明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0)
+
 ## 本地运行
 
-使用 Node.js 20 或更新版本，在仓库根目录执行以下命令。
+下载发布包并解压后，在解压目录执行 `node scripts/playground.mjs` 即可使用预构建资源。
+
+从源码运行时，请使用 Node.js 20 或更新版本，在仓库根目录执行以下命令。
 
 ```sh
 npm ci
@@ -92,4 +96,4 @@ npm pack --dry-run
 
 这是独立的社区实现，与 OpenAI 无官方关联。DIL 基于 [Disdjj/intelligent-ui-demo](https://github.com/Disdjj/intelligent-ui-demo) 的 MIT 代码扩展，详见 [来源记录](vendor/dil/README.md) 和 [上游许可证](vendor/dil/LICENSE)。KaTeX 字体的声明见 [字体许可](licenses/KaTeX-fonts.txt)。构建会生成 `dist/LICENSES.txt`。
 
-本地版本尚未发布。自有部分暂未选定公开分发许可，见 [LICENSE](LICENSE)。
+v0.1.0 通过 GitHub Releases 提供。尚未发布到 npm，文中的包名用于本地安装。自有部分暂未选定公开分发许可，见 [LICENSE](LICENSE)。
