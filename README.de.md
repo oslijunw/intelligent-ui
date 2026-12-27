@@ -6,9 +6,9 @@
 
 Intelligent UI ist ein Browser-SDK für Chat-Anwendungen. Das Modell liefert Markdown und interaktive Komponenten im selben Textstrom. Beim Lesen lassen sich Werte ändern, Diagramme erkunden und Szenarien vergleichen.
 
-[v0.1.0 mit Beispielen herunterladen](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [Versionshinweise](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0) · TypeScript · ES Modules · [License](LICENSE)
+[v0.2.0 mit Beispielen herunterladen](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.0/intelligent-ui-0.2.0.zip) · [Versionshinweise](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.0) · TypeScript · ES Modules · [License](LICENSE)
 
-[Schnellstart](#quick-start) · [Streaming](#stream) · [Beispiele](#gallery) · [Komponenten](#components) · [Integration](#integration)
+[Schnellstart](#quick-start) · [Zeitachse](#timeline) · [Streaming](#stream) · [Beispiele](#gallery) · [Komponenten](#components) · [Integration](#integration)
 
 <table>
   <tr>
@@ -105,11 +105,29 @@ export async function showReply(element, id, chunks) {
 | Unvollständige Komponente | Unfertige Tags bleiben verborgen. |
 | Regler und Zustandsdeklaration | Der Regler ist während der weiteren Ausgabe bedienbar. |
 
+<a name="timeline"></a>
+
+## Einen Stau aus dem Nichts mit nativem DIL zeigen
+
+[Phantomstau](examples/en/phantom-traffic.dil) · Beobachten Sie die Sekunden 15 bis 20. Die Autos fahren im Uhrzeigersinn, während sich der rote Bereich in die Gegenrichtung bewegt. Reduzieren Sie die Anzahl von 22 auf 12 Autos und vergleichen Sie denselben Zeitpunkt.
+
+Entpacken Sie die ZIP-Datei, führen Sie mit Node.js 20 oder neuer `node scripts/playground.mjs` aus und öffnen Sie die [lokale Demo](http://127.0.0.1:4173/#phantom-traffic).
+
+Eine `<timeline>` pro Nachricht synchronisiert SVG und Text. `DIL.useTimeline()` liefert die Position in Sekunden. Mit `autoplay` beginnt die Wiedergabe nach Ende des Streams. Der Zeitregler funktioniert auch bei deaktiviertem AppBlock. Die Wiedergabeposition wird nicht gespeichert.
+
+```text
+{@body const t = DIL.useTimeline()}
+<svg viewBox="0 0 320 60">
+  <circle cx={160-140*Math.cos(t*Math.PI/2)} cy={30} r={12} fill="#c97634"/>
+</svg>
+<timeline duration={4} fps={24} autoplay loop/>
+```
+
 <a name="gallery"></a>
 
 ## Weitere interaktive Beispiele
 
-Diese sechs und die ersten beiden Beispiele nutzen simulierte Daten. Hier finden Sie die [englischen Quellen](examples/en). Das ZIP-Archiv der v0.1.0 enthält die chinesischen Originale.
+Die ZIP-Datei enthält neun Beispiele mit simulierten Daten auf [Englisch](examples/en) und [Chinesisch](examples).
 
 <table>
   <tr>
@@ -154,10 +172,10 @@ Diese sechs und die ersten beiden Beispiele nutzen simulierte Daten. Hier finden
 
 ## Native Komponenten
 
-Der [Katalog](src/catalog.ts) umfasst 72 registrierte Namen einschließlich SVG-Grundformen und kompatibler HTML-Tags.
+Der [Katalog](src/catalog.ts) umfasst 73 registrierte Namen einschließlich SVG-Grundformen und kompatibler HTML-Tags.
 
 - **Layout**  `box` `column` `row` `grid` `grid-item` `card` `divider` `spacer` `text` `caption` `label` `bold` `code` `pre` `title` `icon` `badge` `link` `spinner`
-- **Eingaben**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `form`
+- **Eingaben**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `timeline` `form`
 - **Daten**  `table` `table-row` `table-cell` `list` `list-item` `progress` `chart` `pie-chart`
 - **Grafik**  `svg` `g` `rect` `circle` `ellipse` `line` `path` `polyline` `polygon` `svg-text` `tspan`
 - **Medien und Formeln**  `image` `math` `audio` `video`
@@ -198,9 +216,9 @@ Nutzen Sie natives DIL für Bedienelemente, Diagramme und Berechnungen. Binden S
 | Browserdatei | Bytes | Bytes mit gzip -9 |
 | --- | --- | --- |
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
-| `intelligent-ui.js` | 1,076,284 | 476,453 |
+| `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-Lokale Messungen der v0.1.0. Prüfen Sie den bisherigen Text mit `inspectSource`. Behalten Sie Ihren Markdown-Renderer und laden Sie das vollständige SDK erst bei Formeln oder DIL.
+Lokale Messungen der v0.2.0. Prüfen Sie den bisherigen Text mit `inspectSource`. Behalten Sie Ihren Markdown-Renderer und laden Sie das vollständige SDK erst bei Formeln oder DIL.
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -231,7 +249,7 @@ Nutzen Sie das ZIP-Archiv oder erstellen Sie ein lokales Paket aus dem Repositor
 Diese Version ist auf GitHub Releases verfügbar und wurde noch nicht auf npm veröffentlicht. Führen Sie `npm pack` im SDK-Repository aus und installieren Sie das erzeugte Archiv anschließend im Verzeichnis Ihrer Anwendung.
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.0.tgz
 ```
 
 | Einstiegspunkt | Verwendung |

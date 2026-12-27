@@ -12,7 +12,7 @@ const INTRINSIC = new Set([
   'box', 'row', 'column', 'grid', 'grid-item', 'card', 'divider', 'spacer',
   'text', 'title', 'caption', 'bold', 'label', 'code', 'icon', 'badge',
   'button', 'input', 'textarea', 'checkbox', 'radio', 'radio-group', 'select',
-  'slider', 'segmented-control', 'table', 'table-row', 'table-cell',
+  'slider', 'timeline', 'segmented-control', 'table', 'table-row', 'table-cell',
   'list', 'list-item', 'progress', 'chart', 'pie-chart', 'image', 'link',
   'pre', 'spinner', 'switch', 'form', 'math', 'audio', 'video', 'app',
   'svg', 'g', 'rect', 'circle', 'ellipse', 'line', 'path', 'polyline', 'polygon', 'svg-text', 'tspan',

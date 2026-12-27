@@ -6,9 +6,9 @@
 
 Intelligent UI 是面向聊天应用的浏览器 SDK。模型在同一条文本流中输出 Markdown 和交互组件。用户可以边读边调参数、查看图表或比较方案。
 
-[下载 v0.1.0 浏览器构建与示例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [版本说明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0) · TypeScript · ES Modules · [License](LICENSE)
+[下载 v0.2.0 浏览器构建与示例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.0/intelligent-ui-0.2.0.zip) · [版本说明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.0) · TypeScript · ES Modules · [License](LICENSE)
 
-[快速开始](#quick-start) · [流式接入](#stream) · [示例](#gallery) · [组件](#components) · [接入说明](#integration)
+[快速开始](#quick-start) · [时间轴](#timeline) · [流式接入](#stream) · [示例](#gallery) · [组件](#components) · [接入说明](#integration)
 
 <table>
   <tr>
@@ -105,11 +105,29 @@ export async function showReply(element, id, chunks) {
 | 尚未闭合的组件 | 暂不展示未完成的标签。 |
 | 完整的滑块及其状态声明 | 后面的段落还在生成时，用户就可以操作滑块。 |
 
+<a name="timeline"></a>
+
+## 用原生 DIL 演示幽灵堵车
+
+[幽灵堵车](examples/phantom-traffic.dil) · 观察第 15 至 20 秒。车沿顺时针方向前进，红色低速区却向相反方向移动。把车辆数从 22 减到 12，再看同一时刻。
+
+解压发布包，用 Node.js 20 或更新版本运行 `node scripts/playground.mjs`，打开[本地演示](http://127.0.0.1:4173/#phantom-traffic)。
+
+每条消息用一个 `<timeline>` 同步 SVG 和解说。用 `DIL.useTimeline()` 读取播放秒数，设置 `autoplay` 后会在流式输出结束时开始播放。关闭 AppBlock 也能拖动进度，播放时间不写入保存的状态。
+
+```text
+{@body const t = DIL.useTimeline()}
+<svg viewBox="0 0 320 60">
+  <circle cx={160-140*Math.cos(t*Math.PI/2)} cy={30} r={12} fill="#c97634"/>
+</svg>
+<timeline duration={4} fps={24} autoplay loop/>
+```
+
 <a name="gallery"></a>
 
 ## 更多交互示例
 
-以下六个示例和开头两个示例均使用模拟数据。[中文源码](examples)和[英文源码](examples/en)均可直接查看。
+ZIP 包含 9 个使用模拟数据的示例，提供[中文源码](examples)和[英文源码](examples/en)。
 
 <table>
   <tr>
@@ -154,10 +172,10 @@ export async function showReply(element, id, chunks) {
 
 ## 原生组件
 
-SDK 注册了 72 个名称，包含 SVG 图元和兼容的 HTML 标签。完整清单见[组件目录](src/catalog.ts)。
+SDK 注册了 73 个名称，包含 SVG 图元和兼容的 HTML 标签。完整清单见[组件目录](src/catalog.ts)。
 
 - **布局**  `box` `column` `row` `grid` `grid-item` `card` `divider` `spacer` `text` `caption` `label` `bold` `code` `pre` `title` `icon` `badge` `link` `spinner`
-- **输入**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `form`
+- **输入**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `timeline` `form`
 - **数据**  `table` `table-row` `table-cell` `list` `list-item` `progress` `chart` `pie-chart`
 - **图形**  `svg` `g` `rect` `circle` `ellipse` `line` `path` `polyline` `polygon` `svg-text` `tspan`
 - **媒体和公式**  `image` `math` `audio` `video`
@@ -198,9 +216,9 @@ export function restoreMessage(element, messageId, text) {
 | 浏览器构建产物 | 原始字节数 | gzip -9 后的字节数 |
 | --- | --- | --- |
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
-| `intelligent-ui.js` | 1,076,284 | 476,453 |
+| `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-数据来自本地 v0.1.0 浏览器构建。对累计文本调用 `inspectSource`，普通 Markdown 继续交给现有渲染器，首次出现公式或 DIL 时再加载完整 SDK。
+数据来自本地 v0.2.0 浏览器构建。对累计文本调用 `inspectSource`，普通 Markdown 继续交给现有渲染器，首次出现公式或 DIL 时再加载完整 SDK。
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -231,7 +249,7 @@ SDK 接收文本。选择能遵循 DIL 提示词的模型，用真实业务问�
 当前版本通过 GitHub Releases 提供，尚未发布到 npm。如需使用下面的包名，请在 SDK 仓库执行 `npm pack`，再到应用项目中安装生成的本地包。
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.0.tgz
 ```
 
 | 入口 | 用途 |

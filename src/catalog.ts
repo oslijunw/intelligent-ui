@@ -1,3 +1,4 @@
+import type { Timeline } from './timeline';
 import { FACTORIES, mount as mountTree } from '../vendor/dil/renderer/index.js';
 import type { ComponentHandle, Options, Tree } from './policy';
 import type { RenderLifecycle } from './motion';
@@ -56,10 +57,11 @@ const svgFactories = Object.fromEntries(Object.entries(attrs).map(([tag, extra])
   return { node: viewport ?? node, childHost: viewport ? node : undefined, update };
 }]));
 
-export const componentNames = Object.freeze([...Object.keys(FACTORIES), ...Object.keys(svgFactories), ...htmlComponentNames, 'form', 'math', 'audio', 'video', 'app', 'AppBlock']);
+export const componentNames = Object.freeze([...Object.keys(FACTORIES), ...Object.keys(svgFactories), ...htmlComponentNames, 'form', 'math', 'audio', 'video', 'app', 'timeline', 'AppBlock']);
 
-export function createView(container: HTMLElement, options: Options, onEvent: (fn: string, args: unknown[]) => void, lifecycle?: RenderLifecycle, onMarkdownError?: (error: unknown) => void, report: ComponentError = () => {}, appBlocks?: AppBlockEnvironment) {
+export function createView(container: HTMLElement, options: Options, onEvent: (fn: string, args: unknown[]) => void, lifecycle?: RenderLifecycle, onMarkdownError?: (error: unknown) => void, report: ComponentError = () => {}, appBlocks?: AppBlockEnvironment, timeline?: Timeline) {
   const factories: Record<string, any> = { ...FACTORIES, ...svgFactories };
+  if (timeline) factories.timeline = timeline.create;
   ensureMathStyles(container);
   factories.math = createMathFactory(container.ownerDocument, error => report('math-error', error));
   for (const kind of ['image', 'audio', 'video'] as const) factories[kind] = createMediaFactory(kind, container.ownerDocument, options, report);

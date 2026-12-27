@@ -1,6 +1,6 @@
 {
   "name": "@nousagent/intelligent-ui",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Stream DIL, Markdown and interactive components into a browser conversation.",
   "type": "module",
   "license": "UNLICENSED",

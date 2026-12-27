@@ -30,5 +30,9 @@
   {
     "id": "district",
     "title": "退台街区生成器"
+  },
+  {
+    "id": "phantom-traffic",
+    "title": "幽灵堵车"
   }
 ]

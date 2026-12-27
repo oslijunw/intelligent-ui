@@ -212,8 +212,8 @@ handle 提供 `node`、`update(props)`，可选 `childHost`、`events`、`readVa
 
 ## 场景与动作
 
-提供 72 个组件，包括布局/文字、图片/音频/视频、宿主应用入口、AppBlock、数字和文本输入、
-滑块、选项、表单、表格、条形/折线/饼图/散点图，以及 SVG 基本图形。
+提供 73 个组件，包括布局/文字、图片/音频/视频、宿主应用入口、AppBlock、数字和文本输入、
+滑块、时间轴、选项、表单、表格、条形/折线/饼图/散点图，以及 SVG 基本图形。
 DIL 使用稳定命名状态：
 
 ```text
@@ -351,6 +351,48 @@ create 可同步或异步返回 `{node,update,destroy}`；更新复用实例，�
 修改 apps/resolveAsset 配置需传入新的注册表/函数引用，SDK 重建相应视图；普通文本
 追加、相同输入和 motion 配置变化不会重建应用。DIL Worker 的网络/DOM 限制保持不变。
 
+## 原生时间轴
+
+用 `DIL.useTimeline()` 读取当前播放秒数，再用它计算图形位置、图表和解说文字。
+每条消息共用一个 `timeline`，初始时间为 0。下例中小球每 4 秒往返一次。
+
+```text
+{@body const t = DIL.useTimeline()}
+{@body const x = 160 - 140 * Math.cos(t * Math.PI / 2)}
+<svg viewBox="0 0 320 60" aria-label="往复运动">
+  <circle cx={x} cy={30} r={12} fill="#c97634"/>
+</svg>
+<timeline duration={4} fps={24} autoplay loop/>
+```
+
+| 属性 | 用法 |
+| --- | --- |
+| `duration` | 必填，正数，单位秒 |
+| `fps` | 目标帧率，默认 24，限制在 1 到 30 之间 |
+| `autoplay` | 默认关闭。开启后等流式回复结束再播放，系统偏好减少动态效果时需手动播放 |
+| `loop` | 默认关闭。开启后到末尾从头播放 |
+| `speed` | 初始倍速可选 0.25、0.5、1、1.5、2、4，默认 1 |
+
+读者可以暂停、重播、拖动进度条或切换倍速。消息离开视口或标签页进入后台时暂挂，
+回到可见区域后继续，手动暂停的消息保持暂停。切换消息或销毁视图时停止调度。
+`motion: false` 和 `appBlocks: false` 不影响原生时间轴。宿主可通过
+`componentPolicy: { timeline: 'hide' }` 隐藏控件并阻止播放。
+
+时间由宿主推进。每次最多等待一帧，计算较慢时跳过中间帧，实际帧率取决于计算和组件树大小。
+帧计算不会触发宿主动作或保存播放进度。把用户参数放入 `DIL.useState`，将每帧画面直接
+从参数和时间推导出来，避免逐帧调用 setter 或依赖副作用。需要模拟历史时，可以用
+`DIL.useMemo` 按参数缓存有限的采样点，再根据当前时间插值，以支持回拖和重播。
+
+### 幽灵堵车示例
+
+[示例源码](../examples/phantom-traffic.dil) 用简化跟车模型演示
+拥堵波。观察第 15 至 20 秒的红色低速区，再把车辆数从 22 减到 12，比较同一时刻的车流。
+示例每 0.05 秒采样一次，红色标记速度低于 3 米/秒的车。
+
+在预构建 ZIP 的解压目录运行 `node scripts/playground.mjs`，打开
+[幽灵堵车](http://127.0.0.1:4173/#phantom-traffic)。从源码运行时先执行 `npm ci` 和 `npm run build`。
+[英文版示例](../examples/en/phantom-traffic.dil)可直接粘贴至 Playground 编辑器。
+
 ## AppBlock：原生能力之外的补充
 
 优先使用原生组件。只有原生无法满足功能，或呈现效果明显不足时才使用 AppBlock；
@@ -437,7 +479,7 @@ iframe；函数和 DIL setter 不进入 iframe。应用订阅 `AppBlock.onUpdate
 
 ## 可选动画与 transitions.dev
 
-动画由前端 JS 参数控制，默认关闭，不改变 DIL 提示词或计算沙箱。
+入场和布局动画由前端 JS 参数控制，默认关闭，与原生时间轴相互独立。
 轻量过渡是 SDK 的宿主实现，不依赖远程脚本或第三方动画库：
 
 ```js

@@ -6,9 +6,9 @@
 
 Intelligent UI는 채팅 앱용 브라우저 SDK입니다. 모델은 하나의 텍스트 스트림으로 Markdown과 대화형 컴포넌트를 출력합니다. 사용자는 답변을 읽으면서 값을 바꾸거나 차트를 살펴보고 여러 조건을 비교할 수 있습니다.
 
-[예제가 포함된 v0.1.0 다운로드](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [릴리스 노트](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0) · TypeScript · ES Modules · [License](LICENSE)
+[예제가 포함된 v0.2.0 다운로드](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.0/intelligent-ui-0.2.0.zip) · [릴리스 노트](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.0) · TypeScript · ES Modules · [License](LICENSE)
 
-[빠른 시작](#quick-start) · [스트리밍](#stream) · [예제](#gallery) · [컴포넌트](#components) · [연동 안내](#integration)
+[빠른 시작](#quick-start) · [타임라인](#timeline) · [스트리밍](#stream) · [예제](#gallery) · [컴포넌트](#components) · [연동 안내](#integration)
 
 <table>
   <tr>
@@ -105,11 +105,29 @@ export async function showReply(element, id, chunks) {
 | 미완성 컴포넌트 | 완성되지 않은 태그는 표시하지 않습니다. |
 | 슬라이더와 상태 선언 | 다음 문단을 받는 동안 조작할 수 있습니다. |
 
+<a name="timeline"></a>
+
+## 기본 DIL로 보는 유령 정체
+
+[유령 정체](examples/en/phantom-traffic.dil) · 15초부터 20초까지 살펴보세요. 차는 시계 방향으로 달리지만 빨간 저속 구간은 반대 방향으로 이동합니다. 차량 수를 22대에서 12대로 줄이고 같은 시점을 비교해 보세요.
+
+ZIP을 풀고 Node.js 20 이상에서 `node scripts/playground.mjs`를 실행한 뒤 [로컬 데모](http://127.0.0.1:4173/#phantom-traffic)를 여세요.
+
+메시지마다 `<timeline>` 하나로 SVG와 설명을 동기화합니다. `DIL.useTimeline()`은 재생 위치를 초 단위로 반환합니다. `autoplay`를 지정하면 스트리밍이 끝난 뒤 재생합니다. AppBlock을 꺼도 재생 위치를 이동할 수 있으며 재생 시간은 저장하지 않습니다.
+
+```text
+{@body const t = DIL.useTimeline()}
+<svg viewBox="0 0 320 60">
+  <circle cx={160-140*Math.cos(t*Math.PI/2)} cy={30} r={12} fill="#c97634"/>
+</svg>
+<timeline duration={4} fps={24} autoplay loop/>
+```
+
 <a name="gallery"></a>
 
 ## 더 많은 대화형 예제
 
-아래 여섯 예제와 처음 두 예제는 모의 데이터를 사용합니다. [영문 소스](examples/en)를 볼 수 있습니다. v0.1.0 ZIP에는 중국어 예제가 포함됩니다.
+ZIP에는 모의 데이터를 사용한 예제 9개의 [영어판](examples/en)과 [중국어판](examples)이 들어 있습니다.
 
 <table>
   <tr>
@@ -154,10 +172,10 @@ export async function showReply(element, id, chunks) {
 
 ## 네이티브 컴포넌트
 
-SVG 기본 도형과 HTML 호환 태그를 포함해 72개 이름을 등록합니다. [전체 목록](src/catalog.ts)을 참고하세요.
+SVG 기본 도형과 HTML 호환 태그를 포함해 73개 이름을 등록합니다. [전체 목록](src/catalog.ts)을 참고하세요.
 
 - **레이아웃**  `box` `column` `row` `grid` `grid-item` `card` `divider` `spacer` `text` `caption` `label` `bold` `code` `pre` `title` `icon` `badge` `link` `spinner`
-- **입력**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `form`
+- **입력**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `timeline` `form`
 - **데이터**  `table` `table-row` `table-cell` `list` `list-item` `progress` `chart` `pie-chart`
 - **그래픽**  `svg` `g` `rect` `circle` `ellipse` `line` `path` `polyline` `polygon` `svg-text` `tspan`
 - **미디어와 수식**  `image` `math` `audio` `video`
@@ -198,9 +216,9 @@ export function restoreMessage(element, messageId, text) {
 | 브라우저 빌드 | 원본 바이트 | gzip -9 바이트 |
 | --- | --- | --- |
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
-| `intelligent-ui.js` | 1,076,284 | 476,453 |
+| `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-로컬 v0.1.0 빌드에서 측정했습니다. 누적 텍스트를 `inspectSource`로 확인하고 일반 Markdown은 기존 렌더러를 사용하세요. 수식이나 DIL이 처음 나타날 때 전체 SDK를 로드하세요.
+로컬 v0.2.0 빌드에서 측정했습니다. 누적 텍스트를 `inspectSource`로 확인하고 일반 Markdown은 기존 렌더러를 사용하세요. 수식이나 DIL이 처음 나타날 때 전체 SDK를 로드하세요.
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -231,7 +249,7 @@ DOM 요소에 직접 마운트할 수 있습니다. 프레임워크를 사용한
 이 버전은 GitHub Releases에서 받을 수 있으며 아직 npm에는 게시되지 않았습니다. SDK 저장소에서 `npm pack`을 실행한 후 애플리케이션 디렉터리에서 생성된 패키지를 설치하세요.
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.0.tgz
 ```
 
 | 진입점 | 용도 |

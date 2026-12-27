@@ -48,7 +48,8 @@ const FRAME_SCRIPT = `(function () {
   var controlPort = null;
   var quarantined = false;
   var runnerMessage = null;
-  var renderTimer = null;
+  // A control response must not cancel a still-running timeline frame's timeout.
+  var timers = { render: null, timeline: null };
   var respawns = 0;
   var seq = 0;
   var pending = new Map();
@@ -183,9 +184,11 @@ const FRAME_SCRIPT = `(function () {
   }
 
   function armWatchdog(stage) {
-    clearWatchdog();
-    renderTimer = setTimeout(function () {
-      renderTimer = null;
+    var slot = stage === 'timelineFrame' ? 'timeline' : 'render';
+    clearWatchdog(slot);
+    timers[slot] = setTimeout(function () {
+      clearWatchdog('timeline');
+      clearWatchdog();
       record('recovery', 'decision', { reason: 'render_budget_exceeded', stage: stage, budgetMs: RENDER_BUDGET_MS, respawns: respawns });
       post({ __dilFrame: true, kind: 'timeout', protocolVersion: PROTOCOL, stage: stage });
       if (respawns < MAX_RESPAWNS) {
@@ -199,9 +202,13 @@ const FRAME_SCRIPT = `(function () {
     }, RENDER_BUDGET_MS);
   }
 
-  function clearWatchdog() { if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; } }
+  function clearWatchdog(slot) {
+    slot = slot || 'render';
+    if (timers[slot] !== null) { clearTimeout(timers[slot]); timers[slot] = null; }
+  }
 
   function releaseWorker() {
+    clearWatchdog('timeline');
     clearBootTimer();
     try { if (worker) worker.terminate(); } catch (e) {}
     try { if (workerUrl) (window.URL || window.webkitURL).revokeObjectURL(workerUrl); } catch (e) {}
@@ -227,7 +234,7 @@ const FRAME_SCRIPT = `(function () {
         record('worker_ready', 'received', { protocolVersion: m.protocolVersion });
         break;
       case 'snapshot':
-        clearWatchdog();
+        clearWatchdog(m.reason === 'timeline' ? 'timeline' : 'render');
         record('snapshot_forward', 'sent', { version: m.version, reason: m.reason, hasError: !!m.error });
         post({ __dilFrame: true, kind: 'snapshot', protocolVersion: PROTOCOL, runnerId: m.runnerId, tree: m.tree, patch: m.patch, version: m.version, error: m.error || null, stats: m.stats || null, reason: m.reason || null, diagnostics: m.diagnostics || null });
         break;
@@ -235,7 +242,7 @@ const FRAME_SCRIPT = `(function () {
         post({ kind: 'action', runnerId: m.runnerId, action: m.action, state: m.state });
         break;
       case 'failure':
-        clearWatchdog();
+        clearWatchdog(m.stage === 'timelineFrame' ? 'timeline' : 'render');
         post({ __dilFrame: true, kind: 'failure', protocolVersion: PROTOCOL, error: m.error, stage: m.stage, diagnostics: m.diagnostics || null });
         break;
       case 'response':
@@ -302,6 +309,11 @@ const FRAME_SCRIPT = `(function () {
         if (!runnerMessage) return;
         runnerMessage.diagnostics = m.diagnostics || null;
         if (dataPort) dataPort.postMessage({ __dilWorker: true, kind: 'command', command: 'setDiagnostics', data: runnerMessage.diagnostics });
+        break;
+      case 'timelineFrame':
+        if (!dataPort || quarantined || !Number.isFinite(m.seconds) || m.seconds < 0) return;
+        dataPort.postMessage({ __dilWorker: true, kind: 'command', command: 'timelineFrame', data: m.seconds });
+        armWatchdog('timelineFrame');
         break;
       case 'trigger':
         if (!worker) return;

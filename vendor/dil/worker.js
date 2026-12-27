@@ -109,6 +109,7 @@
     /** After a render, report keyed state once if anything keyed changed. */
     var stateReported = false;
     var handlingEvent = false;
+    var timelineSeconds = 0, renderingFrame = false;
     function flushStateChange() {
       if (!stateDirty || !onStateChange) return;
       stateDirty = false;
@@ -150,9 +151,10 @@
         stateSlots.set(key, v);
         stateOrder.push(key);
         // A key that appears mid-stream extends the reported state shape.
-        if (plain !== null) stateDirty = true;
+        if (plain !== null && !renderingFrame) stateDirty = true;
       }
       var setter = function (next) {
+        if (renderingFrame) return;
         var prev = stateSlots.get(key);
         var value = typeof next === 'function' ? next(prev) : next;
         if (Object.is(value, prev)) return;
@@ -190,6 +192,7 @@
     var pendingEffects = [];
     function useEffect(effect, deps) {
       var index = hooks.index++;
+      if (renderingFrame) return;
       var key = 'e:' + index;
       var prev = stateSlots.get(key);
       var same = prev && Array.isArray(deps) && Array.isArray(prev.deps) && deps.length === prev.deps.length && deps.every(function (d, i) { return Object.is(d, prev.deps[i]); });
@@ -231,6 +234,7 @@
       useConstants: useConstants,
       useAppData: useAppData,
       useNow: useNow,
+      useTimeline: function () { return timelineSeconds; },
     };
 
     // Compiled programs reference two separate namespaces, mirroring the real
@@ -406,6 +410,21 @@
         // the caller emits the tree snapshot; schedule the state report after it
         if (stateDirty) Promise.resolve().then(flushStateChange);
         return { tree: tree, version: version, renderCount: renderCount };
+      },
+      // Playback is a render input, never a user event or a keyed state change.
+      timelineFrame: function (seconds) {
+        var previousTime = timelineSeconds, previousHandlers = fnTable;
+        renderingFrame = true;
+        timelineSeconds = seconds;
+        try {
+          lastGoodTree = renderPass();
+          version += 1;
+          emitSnapshot({ tree: lastGoodTree, version: version, reason: 'timeline' });
+        } catch (err) {
+          timelineSeconds = previousTime;
+          fnTable = previousHandlers;
+          throw err;
+        } finally { renderingFrame = false; }
       },
       invoke: function (fnId, args) {
         var fn = fnTable.get(fnId);
@@ -622,6 +641,14 @@
       case 'setDiagnostics':
         // A newer program may have failed; changing logging must not relabel the retained one.
         runtime.configureDiagnostics(Object.assign({}, runtime.diagnostics(), { enabled: !!(msg.data && msg.data.enabled) }));
+        break;
+      case 'timelineFrame':
+        if (!Number.isFinite(msg.data) || msg.data < 0) return;
+        try { runtime.timelineFrame(msg.data); }
+        catch (err) {
+          dataPort.postMessage({ __dilWorker: true, kind: 'failure', runnerId: currentRunnerId,
+            stage: 'timelineFrame', error: describeError(err), diagnostics: runtime.diagnostics() });
+        }
         break;
       case 'resync': {
         var full = runtime.snapshot();

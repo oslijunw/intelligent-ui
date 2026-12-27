@@ -10,6 +10,7 @@ import { compileSource, mount } from '../src/index';
 
 const entries: { id: string; title: string }[] = JSON.parse(readFileSync('examples/index.json', 'utf8'));
 const controls: Record<string, string> = {
+  'phantom-traffic': '[data-d-component="slider"] input',
   waves: '揭晓答案', microgrid: '阴天保供', delivery: 'input[type=checkbox]', factory: '推进一轮',
   transit: '保存 A', arm: '首个异常', metro: '展开联动检查', district: '＋ 层',
 };
@@ -39,10 +40,13 @@ it.each(entries)('streams, runs and restores $id without AppBlock', async ({ id 
   expect(root().querySelector('svg')).toBeTruthy();
   const initial = view.getState();
   const control = controls[id];
-  const action = control.startsWith('input') ? root().querySelector<HTMLInputElement>(control) :
+  const action = control.includes('input') ? root().querySelector<HTMLInputElement>(control) :
     [...root().querySelectorAll('button')].find(button => button.textContent?.includes(control));
   expect(action).toBeTruthy();
-  action!.click();
+  if (action instanceof HTMLInputElement && action.type === 'range') {
+    action.value = '12';
+    action.dispatchEvent(new Event('input', {bubbles:true}));
+  } else action!.click();
   await flush();
   const state = view.getState();
   expect(state).not.toEqual(initial);

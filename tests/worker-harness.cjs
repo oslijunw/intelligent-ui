@@ -26,6 +26,11 @@ function createWorkerHarness(onMessage = () => {}) {
     createRunner(runnerId, payload) {
       invoke('self.onmessage(__hostEvent)', { data: { __dilWorker: true, protocolVersion: 1, kind: 'createRunner', runnerId, ...payload }, ports: [port] });
     },
+    timelineFrame(seconds) {
+      context.__hostPort = port;
+      try { invoke('__hostPort.onmessage(__hostEvent)', { data: { __dilWorker: true, kind: 'command', command: 'timelineFrame', data: seconds } }); }
+      finally { delete context.__hostPort; }
+    },
     setCompiledDil(payload) {
       context.__hostPort = port;
       try { invoke('__hostPort.onmessage(__hostEvent)', { data: { __dilWorker: true, kind: 'command', command: 'setCompiledDil', id: 'update', data: payload } }); }
@@ -56,6 +61,7 @@ class TestSandbox {
   createRunner(id, payload) { this.worker.createRunner(id, payload); }
   setCompiledDil(payload) { this.worker.setCompiledDil(payload); }
   setDiagnostics(diagnostics) { this.worker.setDiagnostics(diagnostics); }
+  timelineFrame(seconds) { this.worker.timelineFrame(seconds); }
   trigger(fn, args) { this.worker.trigger(fn, args); }
   dispose() { this.disposed = true; this.connected = false; }
 }

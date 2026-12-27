@@ -30,7 +30,7 @@ it('connects the local examples, editor, stream controls and state inspector', a
   const code = byId('code') as HTMLTextAreaElement;
   const select = byId('demo') as HTMLSelectElement;
   const preview = () => byId('answer').firstElementChild!.shadowRoot!.querySelector('.dil-root')!;
-  expect(select.options).toHaveLength(8);
+  expect(select.options).toHaveLength(9);
   expect(preview().querySelector('svg')).toBeTruthy();
   code.select(); code.dispatchEvent(new Event('beforeinput'));
   code.value = '{@body const [n,setN]=DIL.useState(3)}<button onClick={()=>setN(n+1)}>{n}</button>';
@@ -51,5 +51,9 @@ it('connects the local examples, editor, stream controls and state inspector', a
   select.value = 'waves'; select.dispatchEvent(new Event('change')); await flush();
   expect(preview().textContent).toContain('水波');
   expect(byId('status').textContent).toBe('');
+  select.value = 'phantom-traffic'; select.dispatchEvent(new Event('change')); await flush();
+  expect(preview().querySelector('[data-d-component="timeline"]')).toBeTruthy();
+  expect(preview().textContent).toContain('幽灵堵车');
+  select.value = 'waves'; select.dispatchEvent(new Event('change')); await flush();
   harness.instances.forEach(instance => instance.dispose());
 });

@@ -43,3 +43,12 @@ form { display: flex; flex-direction: column; gap: 12px; }
   .iui-stack-md { flex-direction: column; align-items: stretch; height: auto !important; }
   .iui-stack-md > * { width: 100% !important; min-width: 0 !important; flex: none !important; }
 }
+
+.iui-timeline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; width: 100%; }
+.iui-timeline .dil-slider { flex: 1 0 90px; }
+.iui-timeline > span { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--dil-text-secondary); }
+.iui-timeline > button:last-child { min-width: 62px; }
+@container iui (max-width: 410px) {
+  .iui-timeline .dil-slider { flex-basis: 100%; order: -1; }
+  .iui-timeline > span { margin-inline: auto; }
+}

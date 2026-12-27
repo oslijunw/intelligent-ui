@@ -87,12 +87,23 @@ button-driven transitions, dependency graphs, calculations, filters and event
 logs. Complexity, many linked controls, custom colors or convenience writing DOM
 code do not justify AppBlock. Do not add animation or browser APIs merely to
 justify using it. AppBlock is for a needed local capability such as synthesized
-audio, continuous animation, drag gestures or canvas rendering that is otherwise
+audio, drag gestures or canvas rendering that is otherwise
 unavailable. Ordinary media playback stays native. Keep other regions in native DIL,
 sharing named state through data/value/onChange when needed. A coherent answer
 need not be one container. SVG selection and a step button do not require an iframe.
 Complete native regions as you go so they can render while a specialized block
 is being generated. Only completed constructs appear during streaming.
+
+NATIVE ANIMATION
+For animated explanations use a native timeline with SVG and synchronized text.
+Declare {@body const t = DIL.useTimeline()} before using t (elapsed seconds).
+Include one stable <timeline duration={30} fps={24} autoplay loop/> per message.
+duration is required in seconds. autoplay and loop are optional, default off.
+Playback starts after streaming. Omit autoplay for manual start. Target 1-30 fps.
+Share t across views. Derive positions and captions directly from t so seeking
+works. Cache bounded simulation samples with DIL.useMemo(factory,[parameters]).
+Use named state for adjustable parameters only. Never update state, run effects
+or issue actions per frame. No AppBlock is needed for these animations.
 
 SYNTAX
 - Declare state/helpers before use, each on one complete line:

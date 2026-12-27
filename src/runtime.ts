@@ -1,3 +1,4 @@
+import { Timeline } from './timeline';
 import { createMessageCompiler } from './compiler';
 import type { Compilation } from './compiler';
 import { createSandbox } from './sandbox';
@@ -26,6 +27,7 @@ export class MessageRuntime {
   private sandbox?: ReturnType<typeof createSandbox>;
   private view?: ReturnType<typeof createView>;
   private motion?: MotionController;
+  private timeline?: Timeline;
   private staticCleanup?: () => void;
   private runnerCreated = false;
   private revision = 0;
@@ -58,6 +60,7 @@ export class MessageRuntime {
     this.sandbox?.dispose(); this.sandbox = undefined;
     this.motion?.destroy(); this.motion = undefined;
     this.view?.destroy(); this.view = undefined;
+    this.timeline = undefined;
     this.tree = null; this.state = {}; this.runnerCreated = false; this.eventPending = false;
     this.appBlockSources.clear();
     this.compiled = undefined;
@@ -109,6 +112,7 @@ export class MessageRuntime {
     }
     if (changedSource) this.sourceVersion++;
     if (this.current?.text !== message.text) this.motion?.cancelGeneration();
+    if (changedSource || message.streaming) this.timeline?.setReady(false);
     this.current = { ...message };
     if (message.format === 'markdown') { this.renderStatic(message.text); return; }
     try {
@@ -159,6 +163,7 @@ export class MessageRuntime {
         onSnapshot: (snapshot: any) => {
           if (revision !== this.revision || this.destroyed) return;
           if (snapshot.reason === 'event') this.eventPending = false;
+          if (snapshot.error || !snapshot.tree) this.timeline?.fail();
           if (snapshot.error) {
             this.report('render-error', snapshot.error.message, undefined, this.context(snapshot.diagnostics));
             if (!this.tree) this.errorPlaceholder();
@@ -172,7 +177,11 @@ export class MessageRuntime {
           }
           this.tree = snapshot.tree;
           this.paintedContext = this.context(snapshot.diagnostics);
-          this.paint();
+          this.paint(snapshot.reason === 'timeline');
+          if (snapshot.reason === 'timeline') this.timeline?.painted();
+          if (this.paintedContext.sourceVersion === this.sourceVersion && !this.paintedContext.streaming && !this.current?.streaming) {
+            this.timeline?.setReady(true);
+          }
         },
         onStateChange: (state: Record<string, unknown>) => {
           if (revision !== this.revision || this.destroyed) return;
@@ -184,6 +193,7 @@ export class MessageRuntime {
         },
         onFailure: (error: any, stage?: string, context?: Partial<DiagnosticContext>) => {
           if (revision !== this.revision || this.destroyed) return;
+          this.timeline?.fail(stage === 'timeout');
           this.report('sandbox-error', String(error?.message ?? error), stage, this.context(context));
           if (!this.tree) this.errorPlaceholder();
           else this.diagnostics.emit({ phase: 'render', level: 'warn', code: 'render_recovery', action: 'retained' }, this.context(context));
@@ -211,7 +221,7 @@ export class MessageRuntime {
     else this.sandbox.setCompiledDil(payload);
   }
 
-  private paint() {
+  private paint(playback = false) {
     if (!this.view) {
       // Fallback nodes are not owned by the component patcher. Remove them once
       // on recovery; later snapshots must preserve live controls and focus.
@@ -220,6 +230,7 @@ export class MessageRuntime {
     }
     this.container.querySelector('[data-iui-loading]')?.remove();
     if (!this.motion) this.motion = new MotionController(this.container, this.options.motion, message => this.report('motion-error', message));
+    this.timeline ??= new Timeline(this.container, seconds => this.sandbox?.timelineFrame(seconds));
     if (!this.view) this.view = createView(this.container, this.options, (fn, args) => {
       this.motion?.interact();
       this.eventPending = true;
@@ -231,11 +242,11 @@ export class MessageRuntime {
         return this.dispatch({ type: 'continue_conversation', params: { text: request.text }, state,
           messageId: this.current!.messageId, signal: request.signal }, state, request.signal);
       },
-    });
-    this.motion.beforeUpdate();
+    }, this.timeline);
+    if (!playback) this.motion.beforeUpdate();
     this.view.update(applyPolicy(this.tree, this.options, 0, { value: 0 }, event => this.diagnostics.emit(event, this.paintedContext ?? this.context())));
     this.didPaint();
-    this.motion.afterUpdate({ streaming: Boolean(this.current?.streaming), complete: this.options.renderStrategy === 'complete' });
+    if (!playback) this.motion.afterUpdate({ streaming: Boolean(this.current?.streaming), complete: this.options.renderStrategy === 'complete' });
     this.container.setAttribute('aria-busy', String(Boolean(this.current?.streaming)));
   }
 

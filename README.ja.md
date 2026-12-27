@@ -6,9 +6,9 @@
 
 Intelligent UI はチャットアプリ向けのブラウザー SDK です。モデルは Markdown と対話型コンポーネントを同じテキストストリームに出力します。読みながら値を変え、グラフを調べ、条件を比較できます。
 
-[サンプル付きの v0.1.0 をダウンロード](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [リリースノート](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0) · TypeScript · ES Modules · [License](LICENSE)
+[サンプル付きの v0.2.0 をダウンロード](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.0/intelligent-ui-0.2.0.zip) · [リリースノート](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.0) · TypeScript · ES Modules · [License](LICENSE)
 
-[クイックスタート](#quick-start) · [ストリーミング](#stream) · [サンプル](#gallery) · [コンポーネント](#components) · [連携の手引き](#integration)
+[クイックスタート](#quick-start) · [タイムライン](#timeline) · [ストリーミング](#stream) · [サンプル](#gallery) · [コンポーネント](#components) · [連携の手引き](#integration)
 
 <table>
   <tr>
@@ -105,11 +105,29 @@ export async function showReply(element, id, chunks) {
 | 未完成のコンポーネント | 未完成のタグは表示しません。 |
 | スライダーと状態宣言 | 後続の文章を受信中でも操作できます。 |
 
+<a name="timeline"></a>
+
+## DIL で自然渋滞を再現する
+
+[自然渋滞](examples/en/phantom-traffic.dil) · 15 秒から 20 秒までの動きを見てください。車は時計回りに進みますが、赤い低速区間は反時計回りに移動します。台数を 22 台から 12 台に減らして同じ時刻を比較できます。
+
+ZIP を展開し、Node.js 20 以降で `node scripts/playground.mjs` を実行して[ローカルデモ](http://127.0.0.1:4173/#phantom-traffic)を開きます。
+
+メッセージごとに 1 つの `<timeline>` で SVG と解説を同期します。`DIL.useTimeline()` は再生位置を秒単位で返します。`autoplay` を指定するとストリーミング終了後に再生します。AppBlock を無効にしてもシークでき、再生位置は保存されません。
+
+```text
+{@body const t = DIL.useTimeline()}
+<svg viewBox="0 0 320 60">
+  <circle cx={160-140*Math.cos(t*Math.PI/2)} cy={30} r={12} fill="#c97634"/>
+</svg>
+<timeline duration={4} fps={24} autoplay loop/>
+```
+
 <a name="gallery"></a>
 
 ## その他の操作例
 
-以下の 6 例と冒頭の 2 例は模擬データを使用しています。[英語のソース](examples/en)を参照できます。v0.1.0 の ZIP には中国語版を収録しています。
+ZIP には模擬データを使った 9 例の[英語版](examples/en)と[中国語版](examples)が入っています。
 
 <table>
   <tr>
@@ -154,10 +172,10 @@ export async function showReply(element, id, chunks) {
 
 ## ネイティブコンポーネント
 
-SVG の基本図形や HTML 互換タグを含む 72 個の名前を登録しています。[一覧](src/catalog.ts)をご覧ください。
+SVG の基本図形や HTML 互換タグを含む 73 個の名前を登録しています。[一覧](src/catalog.ts)をご覧ください。
 
 - **レイアウト**  `box` `column` `row` `grid` `grid-item` `card` `divider` `spacer` `text` `caption` `label` `bold` `code` `pre` `title` `icon` `badge` `link` `spinner`
-- **入力**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `form`
+- **入力**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `timeline` `form`
 - **データ**  `table` `table-row` `table-cell` `list` `list-item` `progress` `chart` `pie-chart`
 - **図形**  `svg` `g` `rect` `circle` `ellipse` `line` `path` `polyline` `polygon` `svg-text` `tspan`
 - **メディアと数式**  `image` `math` `audio` `video`
@@ -198,9 +216,9 @@ export function restoreMessage(element, messageId, text) {
 | ブラウザー版 | バイト数 | gzip -9 後のバイト数 |
 | --- | --- | --- |
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
-| `intelligent-ui.js` | 1,076,284 | 476,453 |
+| `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-ローカルでビルドした v0.1.0 の測定値です。受信済みの全文を `inspectSource` で判定し、Markdown には既存のレンダラーを使い、数式や DIL が現れたら SDK 本体を読み込みます。
+ローカルでビルドした v0.2.0 の測定値です。受信済みの全文を `inspectSource` で判定し、Markdown には既存のレンダラーを使い、数式や DIL が現れたら SDK 本体を読み込みます。
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -231,7 +249,7 @@ DOM 要素に直接マウントできます。フレームワークを使う場�
 このバージョンは GitHub Releases で配布しており、npm には未公開です。SDK リポジトリで `npm pack` を実行してから、アプリのディレクトリで生成されたパッケージをインストールします。
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.0.tgz
 ```
 
 | エントリーポイント | 用途 |

@@ -6,9 +6,9 @@
 
 Intelligent UI is a browser SDK for chat apps. The model writes Markdown and interactive components in one text stream. Readers can change a value, explore a chart or compare scenarios while the answer is still arriving.
 
-[Download v0.1.0 with examples](https://github.com/oslijunw/intelligent-ui/releases/download/v0.1.0/intelligent-ui-0.1.0.zip) · [Release notes](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.1.0) · TypeScript · ES Modules · [License](LICENSE)
+[Download v0.2.0 with examples](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.0/intelligent-ui-0.2.0.zip) · [Release notes](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.0) · TypeScript · ES Modules · [License](LICENSE)
 
-[Quick start](#quick-start) · [Streaming](#stream) · [Examples](#gallery) · [Components](#components) · [Integration notes](#integration)
+[Quick start](#quick-start) · [Timeline](#timeline) · [Streaming](#stream) · [Examples](#gallery) · [Components](#components) · [Integration notes](#integration)
 
 <table>
   <tr>
@@ -105,11 +105,29 @@ Pass the full text received so far to each `update`. Keep one view and message I
 | An unfinished component | The SDK holds incomplete markup back. |
 | A complete slider and its state | The reader can interact while later paragraphs arrive. |
 
+<a name="timeline"></a>
+
+## Animate a traffic jam with native DIL
+
+[Phantom traffic jam](examples/en/phantom-traffic.dil) · Watch seconds 15–20. The cars move clockwise while the red patch travels the other way. Reduce the count from 22 cars to 12 and compare the same instant.
+
+Unzip the release, run `node scripts/playground.mjs` with Node.js 20 or later and open the [local demo](http://127.0.0.1:4173/#phantom-traffic). Paste the [English example](examples/en/phantom-traffic.dil) into the editor for English captions.
+
+One `<timeline>` per message drives both SVG and captions. `DIL.useTimeline()` returns seconds. Playback starts after streaming when `autoplay` is set. Seeking works with `appBlocks: false` and playback time stays out of saved state.
+
+```text
+{@body const t = DIL.useTimeline()}
+<svg viewBox="0 0 320 60">
+  <circle cx={160-140*Math.cos(t*Math.PI/2)} cy={30} r={12} fill="#c97634"/>
+</svg>
+<timeline duration={4} fps={24} autoplay loop/>
+```
+
 <a name="gallery"></a>
 
 ## More interactive examples
 
-These six examples and the two above use simulated data. The English sources live in [examples/en](examples/en). The v0.1.0 ZIP contains the original Chinese examples.
+The ZIP includes all nine examples in [English](examples/en) and [Chinese](examples). They use simulated data.
 
 <table>
   <tr>
@@ -154,10 +172,10 @@ These six examples and the two above use simulated data. The English sources liv
 
 ## Native components
 
-72 registered names, including SVG primitives and HTML aliases. See the [catalog](src/catalog.ts) for the full list.
+73 registered names, including SVG primitives and HTML aliases. See the [catalog](src/catalog.ts) for the full list.
 
 - **Layout**  `box` `column` `row` `grid` `grid-item` `card` `divider` `spacer` `text` `caption` `label` `bold` `code` `pre` `title` `icon` `badge` `link` `spinner`
-- **Inputs**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `form`
+- **Inputs**  `button` `input` `textarea` `checkbox` `switch` `select` `segmented-control` `radio-group` `radio` `slider` `timeline` `form`
 - **Data**  `table` `table-row` `table-cell` `list` `list-item` `progress` `chart` `pie-chart`
 - **Graphics**  `svg` `g` `rect` `circle` `ellipse` `line` `path` `polyline` `polygon` `svg-text` `tspan`
 - **Media and math**  `image` `math` `audio` `video`
@@ -198,9 +216,9 @@ Use native DIL for controls, charts and calculations. Register trusted `renderer
 | Browser build | Raw bytes | gzip -9 (bytes) |
 | --- | --- | --- |
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
-| `intelligent-ui.js` | 1,076,284 | 476,453 |
+| `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-Measured locally on the v0.1.0 browser files. Use `inspectSource` on accumulated text to keep plain Markdown in your existing renderer. Load the full SDK when math or DIL first appears.
+Measured locally on the v0.2.0 browser files. Use `inspectSource` on accumulated text to keep plain Markdown in your existing renderer. Load the full SDK when math or DIL first appears.
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -231,7 +249,7 @@ Use the release ZIP or build a local package from the repository.
 This version is available on GitHub Releases. It has not been published to npm. To use the package name below, run `npm pack` in the SDK repository and install the resulting archive in your application.
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.1.0.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.0.tgz
 ```
 
 | Entry point | Purpose |

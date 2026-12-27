@@ -175,6 +175,10 @@ export class DilSandbox {
   /** Change logging without re-evaluating model code or resetting UI state. */
   setDiagnostics(diagnostics) { this.send({ kind: 'setDiagnostics', diagnostics }); }
 
+  timelineFrame(seconds) {
+    this.send({ kind: 'timelineFrame', seconds });
+  }
+
   trigger(fnId, args = []) {
     this.log('host→frame', 'trigger', { fnId });
     this.send({ kind: 'trigger', fnId, args });
