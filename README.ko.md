@@ -109,7 +109,7 @@ export async function showReply(element, id, chunks) {
 
 ## 기본 DIL로 보는 유령 정체
 
-[유령 정체](examples/en/phantom-traffic.dil) · 15초부터 20초까지 살펴보세요. 차는 시계 방향으로 달리지만 빨간 저속 구간은 반대 방향으로 이동합니다. 차량 수를 22대에서 12대로 줄이고 같은 시점을 비교해 보세요.
+[유령 정체](examples/en/phantom-traffic.dil) · 15초부터 20초까지 살펴보세요. 차는 오른쪽으로 달리지만 빨간 저속 구간은 반대 방향으로 이동합니다. 차량 수를 22대에서 12대로 줄이고 같은 시점을 비교해 보세요.
 
 ZIP을 풀고 Node.js 20 이상에서 `node scripts/playground.mjs`를 실행한 뒤 [로컬 데모](http://127.0.0.1:4173/#phantom-traffic)를 여세요.
 

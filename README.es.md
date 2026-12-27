@@ -109,7 +109,7 @@ En cada llamada a `update`, pasa todo el texto recibido hasta ese momento. Usa l
 
 ## Un atasco fantasma con DIL nativo
 
-[Atasco fantasma](examples/en/phantom-traffic.dil) · Observa los segundos 15 a 20. Los coches circulan en sentido horario y la zona roja se desplaza en sentido contrario. Reduce el número de coches de 22 a 12 y compara el mismo instante.
+[Atasco fantasma](examples/en/phantom-traffic.dil) · Observa los segundos 15 a 20. Los coches circulan hacia la derecha y la zona roja se desplaza en sentido contrario. Reduce el número de coches de 22 a 12 y compara el mismo instante.
 
 Descomprime el ZIP, ejecuta `node scripts/playground.mjs` con Node.js 20 o posterior y abre la [demo local](http://127.0.0.1:4173/#phantom-traffic).
 

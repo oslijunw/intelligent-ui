@@ -109,7 +109,7 @@ export async function showReply(element, id, chunks) {
 
 ## Un embouteillage fantôme en DIL natif
 
-[Embouteillage fantôme](examples/en/phantom-traffic.dil) · Observez les secondes 15 à 20. Les voitures roulent dans le sens horaire et la zone rouge se déplace en sens inverse. Passez de 22 à 12 voitures et comparez le même instant.
+[Embouteillage fantôme](examples/en/phantom-traffic.dil) · Observez les secondes 15 à 20. Les voitures roulent vers la droite et la zone rouge se déplace en sens inverse. Passez de 22 à 12 voitures et comparez le même instant.
 
 Décompressez le ZIP, exécutez `node scripts/playground.mjs` avec Node.js 20 ou ultérieur et ouvrez la [démo locale](http://127.0.0.1:4173/#phantom-traffic).
 

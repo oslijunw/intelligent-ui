@@ -109,7 +109,7 @@ export async function showReply(element, id, chunks) {
 
 ## 用原生 DIL 示範幽靈塞車
 
-[幽靈塞車](examples/phantom-traffic.dil) · 觀察第 15 至 20 秒。車輛順時針前進，紅色低速區卻往反方向移動。將車輛數從 22 減到 12，再比較同一時刻的畫面。
+[幽靈塞車](examples/phantom-traffic.dil) · 觀察第 15 至 20 秒。車輛向右行駛，紅色低速區卻往反方向移動。將車輛數從 22 減到 12，再比較同一時刻的畫面。
 
 解壓縮後，使用 Node.js 20 或更新版本執行 `node scripts/playground.mjs`，開啟[本機範例](http://127.0.0.1:4173/#phantom-traffic)。
 

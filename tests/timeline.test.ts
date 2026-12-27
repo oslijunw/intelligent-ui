@@ -129,18 +129,21 @@ it.each([['examples', '车流恢复'], ['examples/en', 'Flow restored']])(
   const onError = vi.fn();
   view = mount(root, { appBlocks: false, motion: false, onError });
   await update(text);
-  const vehicles = () => Array.from(shadow().querySelectorAll('g[transform^="rotate"]'));
-  const angles = () => vehicles().map(g => Number(g.getAttribute('transform')!.split(/[()]/)[1]));
-  const slow = () => vehicles().flatMap((g, i) => g.querySelector('rect[opacity="0.38"]') ? [angles()[i] % 360] : []);
+  const vehicles = () => Array.from(shadow().querySelectorAll('g[transform$=" 93)"]'));
+  const positions = () => vehicles().map(g => Number(g.getAttribute('transform')!.slice(10).split(' ')[0]));
+  const slow = () => vehicles().flatMap((g, i) => g.querySelector('rect[opacity="0.38"]') ? [positions()[i]] : []);
   expect(vehicles()).toHaveLength(22);
   expect(slow()).toHaveLength(0);
   seek(5); expect(slow()).toHaveLength(1);
-  seek(15); const before = slow(), positions = angles();
+  seek(15); const before = slow(), start = positions();
   seek(20); const after = slow();
   expect(before.length).toBeGreaterThan(1); expect(after.length).toBeGreaterThan(1);
   expect(Math.max(...after)).toBeLessThan(Math.min(...before));
-  expect(angles().every((angle, i) => angle >= positions[i])).toBe(true);
-  seek(15); expect(angles()).toEqual(positions);
+  // The tracked car does not cross the periodic boundary over this interval.
+  expect(positions()[14]).toBeGreaterThan(start[14]);
+  expect(shadow().textContent).toContain('+8.6 m/s');
+  expect(shadow().textContent).toContain('-6.7 m/s');
+  seek(15); expect(positions()).toEqual(start);
   seek(20);
   const count = shadow().querySelector<HTMLInputElement>('[data-d-component="slider"] input')!;
   count.value = '12'; count.dispatchEvent(new Event('input', { bubbles: true }));

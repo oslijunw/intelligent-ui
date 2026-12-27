@@ -109,7 +109,7 @@ export async function showReply(element, id, chunks) {
 
 ## DIL で自然渋滞を再現する
 
-[自然渋滞](examples/en/phantom-traffic.dil) · 15 秒から 20 秒までの動きを見てください。車は時計回りに進みますが、赤い低速区間は反時計回りに移動します。台数を 22 台から 12 台に減らして同じ時刻を比較できます。
+[自然渋滞](examples/en/phantom-traffic.dil) · 15 秒から 20 秒までの動きを見てください。車は右に進みますが、赤い低速区間は左に移動します。台数を 22 台から 12 台に減らして同じ時刻を比較できます。
 
 ZIP を展開し、Node.js 20 以降で `node scripts/playground.mjs` を実行して[ローカルデモ](http://127.0.0.1:4173/#phantom-traffic)を開きます。
 

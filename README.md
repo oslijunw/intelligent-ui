@@ -109,7 +109,7 @@ Pass the full text received so far to each `update`. Keep one view and message I
 
 ## Animate a traffic jam with native DIL
 
-[Phantom traffic jam](examples/en/phantom-traffic.dil) · Watch seconds 15–20. The cars move clockwise while the red patch travels the other way. Reduce the count from 22 cars to 12 and compare the same instant.
+[Phantom traffic jam](examples/en/phantom-traffic.dil) · Watch seconds 15–20. The cars move to the right while the red patch travels the other way. Reduce the count from 22 cars to 12 and compare the same instant.
 
 Unzip the release, run `node scripts/playground.mjs` with Node.js 20 or later and open the [local demo](http://127.0.0.1:4173/#phantom-traffic). Paste the [English example](examples/en/phantom-traffic.dil) into the editor for English captions.
 

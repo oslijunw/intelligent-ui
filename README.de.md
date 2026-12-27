@@ -109,7 +109,7 @@ export async function showReply(element, id, chunks) {
 
 ## Einen Stau aus dem Nichts mit nativem DIL zeigen
 
-[Phantomstau](examples/en/phantom-traffic.dil) · Beobachten Sie die Sekunden 15 bis 20. Die Autos fahren im Uhrzeigersinn, während sich der rote Bereich in die Gegenrichtung bewegt. Reduzieren Sie die Anzahl von 22 auf 12 Autos und vergleichen Sie denselben Zeitpunkt.
+[Phantomstau](examples/en/phantom-traffic.dil) · Beobachten Sie die Sekunden 15 bis 20. Die Autos fahren nach rechts, während sich der rote Bereich in die Gegenrichtung bewegt. Reduzieren Sie die Anzahl von 22 auf 12 Autos und vergleichen Sie denselben Zeitpunkt.
 
 Entpacken Sie die ZIP-Datei, führen Sie mit Node.js 20 oder neuer `node scripts/playground.mjs` aus und öffnen Sie die [lokale Demo](http://127.0.0.1:4173/#phantom-traffic).
 

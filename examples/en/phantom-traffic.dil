@@ -2,47 +2,87 @@
 {@body const [count,setCount] = DIL.useState(22)}
 {@body const target = gap => Math.min(10,Math.max(0,(gap-6)*1.45))}
 {@body const frames = DIL.useMemo(()=>{const road=264;let cars=Array.from({length:count},(_,i)=>({x:i*road/count,v:target(road/count),brake:false}));const history=[cars];for(let k=1;k<=600;k++){cars=cars.map(({x,v},i)=>{const gap=cars[(i+1)%count].x+(i===count-1?road:0)-x;const goal=i===0&&k>80&&k<=113?1:target(gap);const speed=Math.max(0,Math.min(v+0.13,v+(goal-v)*0.08,(gap-5.6)*20));return {x:x+speed*0.05,v:speed,brake:speed<v-0.012}});history.push(cars)}return history},[count])}
-{@body const step = Math.min(599,Math.floor(t*20))}
-{@body const cars = frames[step].map((c,i)=>({...c,angle:(c.x+(frames[step+1][i].x-c.x)*(t*20-step))*360/264}))}
+{@body const position = x => (x+186)%264}
+{@body const probe = count-8}
+{@body const sample = s => {const k=Math.min(599,Math.floor(s*20));return frames[k].map((c,i)=>{const b=frames[k+1][i],u=s*20-k,x=c.x+(b.x-c.x)*u;return {x:x,v:c.v+(b.v-c.v)*u,brake:c.brake,p:position(x)}})}}
+{@body const center = list => {const low=list.filter(c=>c.v<3);return low.length?low.reduce((sum,c)=>sum+c.p,0)/low.length:null}}
+{@body const cars = sample(t)}
 {@body const slow = cars.filter(c=>c.v<3)}
 {@body const avg = Math.round(cars.reduce((s,c)=>s+c.v,0)*3.6/count)}
+{@body const back = sample(Math.max(0,t-5))}
+{@body const wave = center(cars)}
+{@body const prior = center(back)}
+{@body const speed = t>=5?(cars[probe].x-back[probe].x)/5:null}
+{@body const drift = t>=5&&wave!==null&&prior!==null?(wave-prior)/5:null}
+{@body const signed = v => v===null?"—":(v>0?"+":"")+v.toFixed(1)}
+{@body const trace = points => points.map((x,i)=>x===null?"":((!i||points[i-1]===null||Math.abs(points[i-1]-x)>132)?"M":"L")+(48+x*3).toFixed(1)+" "+(234+i*1.8).toFixed(1)).join(" ")}
+{@body const paths = DIL.useMemo(()=>{const rows=frames.filter((_,i)=>i%5===0);return {cars:cars.map((_,i)=>trace(rows.map(row=>position(row[i].x)))),jam:trace(rows.map(center))}},[count])}
 {@body const stage = t<4?"Steady flow":t<5.7?"Braking":!slow.length?"Flow restored":t<10?"Chain reaction":"Backward wave"}
-{@body const explanation = t<4?"There are no junctions or obstacles on this ring road. Watch the orange car.":t<5.7?"The orange car brakes briefly. The car behind closes the gap.":!slow.length?"The slow patch has cleared. More space gives drivers time to slow down gradually.":t<10?"The first car has sped up, but drivers behind it are still braking. Short gaps help the slowdown spread.":"Cars move clockwise while the red patch travels counterclockwise. Reduce the count to 12 and compare the same instant."}
+{@body const explanation = t<4?"The blue car moves right. In the graph, position runs across and time runs down. Watch the orange car.":t<5.7?"The orange car brakes briefly. The gap behind it shrinks. The red dot marks the center of the slow zone.":!slow.length?"The slow zone has cleared. Larger gaps give drivers more room to slow down gradually.":t<10?"Cars ahead speed up while those behind are still braking. Cars enter and leave the slow zone.":drift===null?"The slow zone is forming. Compare velocities after five seconds.":"Take right as positive. Divide displacement over the last 5 seconds by 5 seconds. The blue car averaged "+signed(speed)+" m/s and the center of the slow zone averaged "+signed(drift)+" m/s."}
 <card gap={3}>
   <row align="center" justify="between"><title>Phantom traffic jam</title><badge>{stage}</badge></row>
-  <svg viewBox="0 0 520 416" width="100%" aria-label="Cars move clockwise on a ring road. Red marks slow cars.">
-    <rect x={0} y={0} width={520} height={416} rx={20} fill="#f7f2e8"/>
-    <g transform="translate(260 208)">
-      <circle r={187} fill="#e6dfd1"/>
-      <circle r={164} fill="none" stroke="#414849" stroke-width={36}/>
-      <circle r={178} fill="none" stroke="#e8e1d1" stroke-width={1.2}/>
-      <circle r={150} fill="none" stroke="#e8e1d1" stroke-width={1.2}/>
-      <circle r={144} fill="#fffaf1"/>
-      <circle r={136} fill="none" stroke="#cdc3b2" stroke-width={2} stroke-dasharray="1 10.25"/>
-      <path d="M -54 -98 A 112 112 0 0 1 54 -98" fill="none" stroke="#397b76" stroke-width={2.5}/>
-      <path d="M 47 -107 L 58 -96 L 42 -97 Z" fill="#397b76"/>
-      <svg-text y={-78} text-anchor="middle" font-size={15} fill="#397b76">Traffic</svg-text>
-      <svg-text y={-32} text-anchor="middle" font-size={16} fill="#706b62">Mean speed</svg-text>
-      <svg-text y={16} text-anchor="middle" font-size={50} fill="#262e2f">{avg}<tspan dx={6} font-size={17}>km/h</tspan></svg-text>
-      <circle cx={-49} cy={46} r={5} fill="#d84b38"/>
-      <svg-text x={10} y={52} text-anchor="middle" font-size={16} fill="#873f31">Slow cars {slow.length}</svg-text>
-      {#if slow.length>0 && t>=10}
-        <path d="M -54 98 A 112 112 0 0 0 54 98" fill="none" stroke="#d84b38" stroke-width={2.5}/>
-        <path d="M 47 107 L 58 96 L 42 97 Z" fill="#d84b38"/>
-        <svg-text y={89} text-anchor="middle" font-size={15} fill="#b74335">Jam wave</svg-text>
-      {/if}
-      {#each cars as car,i}
-        <g key={i} transform={"rotate("+car.angle+") translate(0 -164)"}>
-          {#if car.v<3}
-            <rect x={-12} y={-21} width={24} height={42} rx={8} fill="#fc5942" opacity={0.38}/>
-          {/if}
-          <rect x={-9} y={-4} width={19} height={11} rx={3.5} fill="#172323" opacity={0.6}/>
-          <rect x={-9} y={-5.5} width={18} height={11} rx={3.5} fill={car.v<3?"#ff7058":i===0?"#ffb247":"#e2f1ed"}/>
-          <path d="M 2 -4 L 5 -3 L 5 3 L 2 4 Z M -4 -3 L -2 -4 L -2 4 L -4 3 Z" fill="#345357"/>
-          <path d="M -8 -4 v 3 M -8 1 v 3" fill="none" stroke={car.brake?"#ff301c":"#aa685b"} stroke-width={car.brake?3:1.3}/>
-        </g>
-      {/each}
+  <svg viewBox="0 0 864 536" width="100%" aria-label="Cars travel right. The graph tracks the blue car and the center of the slow zone.">
+    <rect width={864} height={536} rx={20} fill="#f7f3ea"/>
+    <rect x={16} y={14} width={832} height={152} rx={14} fill="#dce5d0"/>
+    {#each [34,62,183,351,381,545,693,810] as x,i}
+      <g transform={"translate("+x+" "+(i%2?40:33)+")"}>
+        <circle cx={4} cy={4} r={14} fill="#52795a" opacity={0.23}/>
+        <circle r={14} fill={i%2?"#95b78a":"#82aa81"}/>
+        <circle cx={-4} cy={-4} r={8} fill="#aec99b"/>
+      </g>
+    {/each}
+    <rect x={16} y={60} width={832} height={66} fill="#b1b7aa"/>
+    <rect x={16} y={65} width={832} height={56} fill="#40494c"/>
+    <path d="M16 73H848 M16 113H848" fill="none" stroke="#f7ebcd" stroke-width={2}/>
+    <path d="M16 62H848 M16 124H848" stroke="#fffdf1" stroke-width={3} stroke-dasharray="9 15"/>
+    {#each [85,277,469,661] as x}
+      <path transform={"translate("+x+" 93)"} d="M -14 -2 H 4 V -7 L 18 0 L 4 7 V 2 H -14 Z" fill="#89908f"/>
+    {/each}
+    {#each cars as car,i}
+      <g key={i} transform={"translate("+(48+car.p*3)+" 93)"}>
+        {#if car.v<3}
+          <rect x={-10} y={-20} width={20} height={40} rx={5} fill="#ff6045" opacity={0.38}/>
+        {/if}
+        <rect x={-7} y={-3} width={15} height={11} rx={3} fill="#101d1f" opacity={0.6}/>
+        <rect x={-7.5} y={-5.5} width={15} height={11} rx={3} fill={i===probe?"#4fb8ff":i===0?"#ffac33":car.v<3?"#ff8e75":"#edf3ed"}/>
+        <path d="M 1 -4 L 4 -3 L 4 3 L 1 4 Z M -4 -3 L -2 -4 L -2 4 L -4 3 Z" fill="#244656"/>
+        <path d="M -7 -4 v 3 M -7 1 v 3" fill="none" stroke={car.brake?"#ff4020":"#ba7967"} stroke-width={car.brake?3:1.3}/>
+      </g>
+    {/each}
+    <g transform={"translate("+(48+cars[probe].p*3)+" 0)"}>
+      <path d="M -10 66 H 10 L 0 80 Z" fill="#1777bb" stroke="#fff" stroke-width={2}/>
     </g>
+    {#if wave!==null}
+      <g transform={"translate("+(48+wave*3)+" 0)"}>
+        <path d="M -10 119 H 10 L 0 106 Z" fill="#d3442d" stroke="#fff" stroke-width={2}/>
+      </g>
+    {/if}
+    <rect x={48} y={234} width={792} height={216} fill="#fffdf8"/>
+    {#each [0,60,120,180,240] as m}
+      <line x1={48+m*3} x2={48+m*3} y1={234} y2={450} stroke="#dedbd3"/>
+      <svg-text x={48+m*3} y={154} text-anchor="middle" font-size={21} fill="#395549">{m} m</svg-text>
+    {/each}
+    <svg-text x={48} y={208} fill="#283c40" font-size={24}>Position and time</svg-text>
+    <svg-text x={836} y={208} text-anchor="end" fill="#536160" font-size={22}>Mean {avg} km/h · Slow cars {slow.length}</svg-text>
+    {#each [0,10,20,30] as s}
+      <line x1={48} x2={840} y1={234+7.2*s} y2={234+7.2*s} stroke="#dedbd3"/>
+      <svg-text x={42} y={241+7.2*s} text-anchor="end" font-size={18} fill="#696b65">{s}s</svg-text>
+    {/each}
+    {#each paths.cars as path,i}
+      <path key={i} d={path} fill="none" stroke="#a6b5b4" stroke-width={1.5}/>
+    {/each}
+    <path d={paths.cars[probe]} fill="none" stroke="#1777bb" stroke-width={4}/>
+    <path d={paths.jam} fill="none" stroke="#d3442d" stroke-width={4} stroke-linejoin="round"/>
+    <rect x={48} y={234+t*7.2} width={792} height={Math.max(0,216-t*7.2)} fill="#fffdf8" opacity={0.88}/>
+    <line x1={48} x2={840} y1={234+t*7.2} y2={234+t*7.2} stroke="#817e70" stroke-dasharray="5 6"/>
+    <circle cx={48+cars[probe].p*3} cy={234+t*7.2} r={7} fill="#1777bb" stroke="#fff" stroke-width={2}/>
+    {#if wave!==null}
+      <circle cx={48+wave*3} cy={234+t*7.2} r={7} fill="#d3442d" stroke="#fff" stroke-width={2}/>
+    {/if}
+    <circle cx={58} cy={493} r={8} fill="#1777bb"/>
+    <svg-text x={78} y={501} fill="#155f95" font-size={24}>Blue car  {signed(speed)} m/s</svg-text>
+    <circle cx={438} cy={493} r={8} fill="#d3442d"/>
+    <svg-text x={458} y={501} fill="#ae3a29" font-size={24}>Slow zone  {signed(drift)} m/s</svg-text>
   </svg>
   <timeline duration={30} fps={24} autoplay loop/>
   <text>{explanation}</text>

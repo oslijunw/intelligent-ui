@@ -109,7 +109,7 @@ export async function showReply(element, id, chunks) {
 
 ## 用原生 DIL 演示幽灵堵车
 
-[幽灵堵车](examples/phantom-traffic.dil) · 观察第 15 至 20 秒。车沿顺时针方向前进，红色低速区却向相反方向移动。把车辆数从 22 减到 12，再看同一时刻。
+[幽灵堵车](examples/phantom-traffic.dil) · 观察第 15 至 20 秒。车向右行驶，红色低速区却向相反方向移动。把车辆数从 22 减到 12，再看同一时刻。
 
 解压发布包，用 Node.js 20 或更新版本运行 `node scripts/playground.mjs`，打开[本地演示](http://127.0.0.1:4173/#phantom-traffic)。
 
