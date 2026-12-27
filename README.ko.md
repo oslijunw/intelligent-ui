@@ -6,9 +6,9 @@
 
 Intelligent UI는 채팅 앱용 브라우저 SDK입니다. 모델은 하나의 텍스트 스트림으로 Markdown과 대화형 컴포넌트를 출력합니다. 사용자는 답변을 읽으면서 값을 바꾸거나 차트를 살펴보고 여러 조건을 비교할 수 있습니다.
 
-[예제가 포함된 v0.2.0 다운로드](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.0/intelligent-ui-0.2.0.zip) · [릴리스 노트](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.0) · TypeScript · ES Modules · [License](LICENSE)
+[예제가 포함된 v0.2.1 다운로드](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.1/intelligent-ui-0.2.1.zip) · [릴리스 노트](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.1) · TypeScript · ES Modules · [License](LICENSE)
 
-[빠른 시작](#quick-start) · [타임라인](#timeline) · [스트리밍](#stream) · [예제](#gallery) · [컴포넌트](#components) · [연동 안내](#integration)
+[빠른 시작](#quick-start) · [타임라인](#timeline) · [물리 실험](#physics) · [스트리밍](#stream) · [예제](#gallery) · [컴포넌트](#components) · [연동 안내](#integration)
 
 <table>
   <tr>
@@ -111,6 +111,8 @@ export async function showReply(element, id, chunks) {
 
 [유령 정체](examples/en/phantom-traffic.dil) · 15초부터 20초까지 살펴보세요. 차는 오른쪽으로 달리지만 빨간 저속 구간은 반대 방향으로 이동합니다. 차량 수를 22대에서 12대로 줄이고 같은 시점을 비교해 보세요.
 
+[![유령 정체](.github/screenshots/en/phantom-traffic.gif)](examples/en/phantom-traffic.dil)
+
 ZIP을 풀고 Node.js 20 이상에서 `node scripts/playground.mjs`를 실행한 뒤 [로컬 데모](http://127.0.0.1:4173/#phantom-traffic)를 여세요.
 
 메시지마다 `<timeline>` 하나로 SVG와 설명을 동기화합니다. `DIL.useTimeline()`은 재생 위치를 초 단위로 반환합니다. `autoplay`를 지정하면 스트리밍이 끝난 뒤 재생합니다. AppBlock을 꺼도 재생 위치를 이동할 수 있으며 재생 시간은 저장하지 않습니다.
@@ -123,11 +125,30 @@ ZIP을 풀고 Node.js 20 이상에서 `node scripts/playground.mjs`를 실행한
 <timeline duration={4} fps={24} autoplay loop/>
 ```
 
+<a name="physics"></a>
+
+## 물리 실험
+
+실험 이름을 누르면 DIL 소스가 열립니다. Playground에 붙여넣고 시간축을 움직이며 궤적과 그래프, 공식을 비교해 보세요.
+
+<a href="examples/en/pendulum.dil"><img src=".github/screenshots/en/pendulum.gif" alt="단진자와 이중 진자" width="48%"></a> <a href="examples/en/induction.dil"><img src=".github/screenshots/en/induction.gif" alt="자석과 코일" width="48%"></a>
+
+| 역학 | 전자기학 |
+| --- | --- |
+| [포물선 운동](examples/en/projectile.dil) | [로런츠 힘](examples/en/lorentz.dil) |
+| [경사면과 마찰](examples/en/incline.dil) | [속도 선택기](examples/en/velocity-selector.dil) |
+| [수레 충돌](examples/en/collision.dil) | [자석과 코일](examples/en/induction.dil) |
+| [단진자와 이중 진자](examples/en/pendulum.dil) | [교류 발전기](examples/en/generator.dil) |
+| [강제 진동과 공명](examples/en/resonance.dil) | [질량 분석기](examples/en/mass-spectrometer.dil) |
+| [궤도와 탈출](examples/en/orbit.dil) | [LC 진동](examples/en/lc.dil) |
+
+속도 선택기에서 전기장, 자기장, 전하의 부호를 하나씩 바꿔 보세요. 두 장을 모두 0으로 설정하고 등속 직선 운동을 확인하세요.
+
 <a name="gallery"></a>
 
 ## 더 많은 대화형 예제
 
-ZIP에는 모의 데이터를 사용한 예제 9개의 [영어판](examples/en)과 [중국어판](examples)이 들어 있습니다.
+ZIP에는 모의 데이터를 사용한 예제 21개의 [영어판](examples/en)과 [중국어판](examples)이 들어 있습니다.
 
 <table>
   <tr>
@@ -218,7 +239,7 @@ export function restoreMessage(element, messageId, text) {
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
 | `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-로컬 v0.2.0 빌드에서 측정했습니다. 누적 텍스트를 `inspectSource`로 확인하고 일반 Markdown은 기존 렌더러를 사용하세요. 수식이나 DIL이 처음 나타날 때 전체 SDK를 로드하세요.
+로컬 v0.2.1 빌드에서 측정했습니다. 누적 텍스트를 `inspectSource`로 확인하고 일반 Markdown은 기존 렌더러를 사용하세요. 수식이나 DIL이 처음 나타날 때 전체 SDK를 로드하세요.
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -249,7 +270,7 @@ DOM 요소에 직접 마운트할 수 있습니다. 프레임워크를 사용한
 이 버전은 GitHub Releases에서 받을 수 있으며 아직 npm에는 게시되지 않았습니다. SDK 저장소에서 `npm pack`을 실행한 후 애플리케이션 디렉터리에서 생성된 패키지를 설치하세요.
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.2.0.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.1.tgz
 ```
 
 | 진입점 | 용도 |

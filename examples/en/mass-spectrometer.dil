@@ -1,0 +1,74 @@
+{@body const [mass,setMass] = DIL.useState(28)}
+{@body const [voltage,setVoltage] = DIL.useState(1000)}
+{@body const [field,setField] = DIL.useState(0.45)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/8}
+{@body const charge = 1.602176634e-19}
+{@body const ions = [20,mass].map(a=>{const m=a*1.6605390666e-27,v=Math.sqrt(2*charge*voltage/m),r=m*v/(charge*field)*100;return {a:a,m:m,v:v,r:r,time:pi*m/(charge*field)*1e6}})}
+{@body const duration = ions[1].time}
+{@body const angle = (ion,f)=>Math.min(pi,pi*f*duration/ion.time)}
+{@body const graph = f=>ions.map(ion=>ion.r*(1-Math.cos(angle(ion,f))))}
+{@body const separation = 2*(ions[1].r-ions[0].r)}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[mass,voltage,field])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>Mass spectrometer</title>
+    <badge>Δx = {separation.toFixed(2)} cm</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="Mass spectrometer">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <rect x={28} y={22} width={584} height={163} rx={8} fill="#dce8e2"/>
+    {#each Array.from({length:42},(_,i)=>i) as i}
+      <circle cx={48+i%14*41} cy={46+Math.floor(i/14)*53} r={5} stroke="#92afa7" fill="none"/>
+      <circle cx={48+i%14*41} cy={46+Math.floor(i/14)*53} r={1.6} fill="#789d92"/>
+    {/each}
+    <rect x={136} y={185} width={469} height={10} rx={4} fill="#445965"/>
+    <path d="M89 220V166l-6 8m6 -8l6 8" stroke="#354755" fill="none" stroke-width={3}/>
+    <path d="M60 204H82 M96 204H117 M60 218H82 M96 218H117" stroke="#a87643" stroke-width={4}/>
+    {#each ions as ion,i}
+      <g transform="translate(89 185)">
+        <path d={"M0 0 a"+ion.r*18+" "+ion.r*18+" 0 0 1 "+ion.r*36+" 0"} fill="none" stroke={i?"#c25632":"#087e82"} stroke-width={2.5} stroke-dasharray="5 5"/>
+        <circle cx={18*reading[i]} cy={-18*ion.r*Math.sin(angle(ion,progress))} r={6.5} fill={i?"#c25632":"#087e82"} stroke="#fff" stroke-width={2}/>
+        <rect x={36*ion.r-2} y={1} width={4} height={12} fill={i?"#ff875d":"#39cdc3"}/>
+      </g>
+    {/each}
+    <svg-text x={595} y={218} text-anchor="end" font-size={17} fill="#4c5a5d">Detector · x = 2r</svg-text>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>20 u · x (cm) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>{mass} u · x (cm) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {(duration*progress).toFixed(2)} μs</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">{duration.toFixed(2)} μs</svg-text>
+  </svg>
+  <timeline duration={8} fps={24} autoplay loop/>
+  <text>After acceleration from rest through the same voltage, singly charged ions enter the field at right angles. The radius is <math tex={String.raw`r=\frac{1}{B}\sqrt{\frac{2mU}{q}}`}/>. The graph holds each detector hit.</text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="Second ion mass (u)" value={mass} min={21} max={44} step={1} onChange={setMass}/>
+    <slider label="Voltage (V)" value={voltage} min={500} max={1300} step={50} onChange={setVoltage}/>
+    <slider label="Outward B (T)" value={field} min={0.4} max={0.8} step={0.05} onChange={setField}/>
+  </grid>
+</card>

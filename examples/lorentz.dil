@@ -1,0 +1,79 @@
+{@body const [speed,setSpeed] = DIL.useState(3)}
+{@body const [field,setField] = DIL.useState(1.5)}
+{@body const [charge,setCharge] = DIL.useState(1)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/8}
+{@body const omega = charge*field}
+{@body const radius = speed/Math.abs(omega)}
+{@body const period = 2*pi/Math.abs(omega)}
+{@body const phi = charge*2*pi*progress}
+{@body const r = radius*21}
+{@body const vx = speed*Math.cos(phi)}
+{@body const vy = speed*Math.sin(phi)}
+{@body const fx = -omega*vy}
+{@body const fy = omega*vx}
+{@body const graph = f=>[speed*Math.cos(2*pi*f),charge*speed*Math.sin(2*pi*f)]}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[speed,field,charge])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>洛伦兹力与圆周运动</title>
+    <badge>r = {radius.toFixed(2)} m</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="洛伦兹力与圆周运动">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <rect x={24} y={22} width={362} height={198} rx={12} fill="#dae6df"/>
+    {#each Array.from({length:60},(_,i)=>i) as i}
+      <path transform={"translate("+(42+i%10*36)+" "+(40+Math.floor(i/10)*32)+")"} d="M-3 -3L3 3 M3 -3L-3 3" stroke="#9ab4ad" stroke-width={1.6}/>
+    {/each}
+    <g transform="translate(205 121)">
+      <circle r={r} stroke="#668a85" stroke-dasharray="4 4" fill="none" stroke-width={2}/>
+      <circle r={3} fill="#567675"/>
+      <g transform={"rotate("+(-phi*180/pi)+") translate(0 "+(charge*r)+")"}>
+        <path d={"M0 0H"+(12*speed)+"l-6 -4m6 4l-6 4"} stroke="#087e82" fill="none" stroke-width={3}/>
+        <path d={"M0 0V"+(-4*omega*speed)+"l-4 "+(4*charge)+"m4 "+(-4*charge)+"l4 "+(4*charge)} stroke="#c25632" fill="none" stroke-width={3}/>
+        <circle r={7} stroke="#ffffff" fill="#313f5a" stroke-width={2}/>
+      </g>
+    </g>
+    <svg-text x={410} y={56} font-size={17} fill="#415851">磁场垂直纸面向里</svg-text>
+    <svg-text x={410} y={99} font-size={20} fill="#087e82">v = {speed.toFixed(2)} m/s</svg-text>
+    <svg-text x={410} y={141} font-size={20} fill="#b14e2d">F = {(speed*field).toFixed(2)} N</svg-text>
+    <svg-text x={410} y={183} font-size={17} fill="#414b4b">m = 1 kg</svg-text>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>vₓ (m/s) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>vᵧ (m/s) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {(progress*period).toFixed(2)} s</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">{period.toFixed(2)} s</svg-text>
+  </svg>
+  <timeline duration={8} fps={24} autoplay loop/>
+  <text>磁力垂直于速度，不做功。反转电荷会改变绕行方向。 <math tex={String.raw`r=\frac{mv}{|q|B}`}/></text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="初速 (m/s)" value={speed} min={1} max={4} step={0.25} onChange={setSpeed}/>
+    <slider label="磁感应强度 B (T)" value={field} min={1} max={3} step={0.1} onChange={setField}/>
+    <slider label="电荷 q (C)" value={charge} min={-1} max={1} step={2} onChange={setCharge}/>
+  </grid>
+</card>

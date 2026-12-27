@@ -6,9 +6,9 @@
 
 Intelligent UI is a browser SDK for chat apps. The model writes Markdown and interactive components in one text stream. Readers can change a value, explore a chart or compare scenarios while the answer is still arriving.
 
-[Download v0.2.0 with examples](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.0/intelligent-ui-0.2.0.zip) · [Release notes](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.0) · TypeScript · ES Modules · [License](LICENSE)
+[Download v0.2.1 with examples](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.1/intelligent-ui-0.2.1.zip) · [Release notes](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.1) · TypeScript · ES Modules · [License](LICENSE)
 
-[Quick start](#quick-start) · [Timeline](#timeline) · [Streaming](#stream) · [Examples](#gallery) · [Components](#components) · [Integration notes](#integration)
+[Quick start](#quick-start) · [Timeline](#timeline) · [Physics labs](#physics) · [Streaming](#stream) · [Examples](#gallery) · [Components](#components) · [Integration notes](#integration)
 
 <table>
   <tr>
@@ -111,6 +111,8 @@ Pass the full text received so far to each `update`. Keep one view and message I
 
 [Phantom traffic jam](examples/en/phantom-traffic.dil) · Watch seconds 15–20. The cars move to the right while the red patch travels the other way. Reduce the count from 22 cars to 12 and compare the same instant.
 
+[![Phantom traffic jam](.github/screenshots/en/phantom-traffic.gif)](examples/en/phantom-traffic.dil)
+
 Unzip the release, run `node scripts/playground.mjs` with Node.js 20 or later and open the [local demo](http://127.0.0.1:4173/#phantom-traffic). Paste the [English example](examples/en/phantom-traffic.dil) into the editor for English captions.
 
 One `<timeline>` per message drives both SVG and captions. `DIL.useTimeline()` returns seconds. Playback starts after streaming when `autoplay` is set. Seeking works with `appBlocks: false` and playback time stays out of saved state.
@@ -123,11 +125,30 @@ One `<timeline>` per message drives both SVG and captions. `DIL.useTimeline()` r
 <timeline duration={4} fps={24} autoplay loop/>
 ```
 
+<a name="physics"></a>
+
+## Physics labs
+
+Select an experiment for its DIL source. In the Playground, switch to the matching experiment or paste the English source. The graphs, equations and animation share one clock.
+
+<a href="examples/en/pendulum.dil"><img src=".github/screenshots/en/pendulum.gif" alt="Single and double pendulums" width="48%"></a> <a href="examples/en/induction.dil"><img src=".github/screenshots/en/induction.gif" alt="Magnet through a coil" width="48%"></a>
+
+| Mechanics | Electromagnetism |
+| --- | --- |
+| [Projectile range](examples/en/projectile.dil) | [Lorentz force](examples/en/lorentz.dil) |
+| [Incline and friction](examples/en/incline.dil) | [Velocity selector](examples/en/velocity-selector.dil) |
+| [Cart collisions](examples/en/collision.dil) | [Magnet through a coil](examples/en/induction.dil) |
+| [Single and double pendulums](examples/en/pendulum.dil) | [AC generator](examples/en/generator.dil) |
+| [Driven oscillation and resonance](examples/en/resonance.dil) | [Mass spectrometer](examples/en/mass-spectrometer.dil) |
+| [Orbits and escape](examples/en/orbit.dil) | [LC oscillations](examples/en/lc.dil) |
+
+In the velocity selector, reverse the electric field, magnetic field or charge separately. Set both fields to zero to check straight-line motion.
+
 <a name="gallery"></a>
 
 ## More interactive examples
 
-The ZIP includes all nine examples in [English](examples/en) and [Chinese](examples). They use simulated data.
+The ZIP includes all 21 examples in [English](examples/en) and [Chinese](examples). They use simulated data.
 
 <table>
   <tr>
@@ -218,7 +239,7 @@ Use native DIL for controls, charts and calculations. Register trusted `renderer
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
 | `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-Measured locally on the v0.2.0 browser files. Use `inspectSource` on accumulated text to keep plain Markdown in your existing renderer. Load the full SDK when math or DIL first appears.
+Measured locally on the v0.2.1 browser files. Use `inspectSource` on accumulated text to keep plain Markdown in your existing renderer. Load the full SDK when math or DIL first appears.
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -249,7 +270,7 @@ Use the release ZIP or build a local package from the repository.
 This version is available on GitHub Releases. It has not been published to npm. To use the package name below, run `npm pack` in the SDK repository and install the resulting archive in your application.
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.2.0.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.1.tgz
 ```
 
 | Entry point | Purpose |

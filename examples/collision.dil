@@ -1,0 +1,80 @@
+{@body const [mass,setMass] = DIL.useState(2)}
+{@body const [elasticity,setElasticity] = DIL.useState(0.7)}
+{@body const [speed,setSpeed] = DIL.useState(3)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/6}
+{@body const time = progress*2}
+{@body const after = time>=1}
+{@body const v1 = (mass-elasticity)*speed/(mass+1)}
+{@body const v2 = (1+elasticity)*mass*speed/(mass+1)}
+{@body const u = after?v1:speed}
+{@body const v = after?v2:0}
+{@body const momentum = mass*u+v}
+{@body const energy = (mass*u*u+v*v)/2}
+{@body const initial = mass*speed*speed/2}
+{@body const graph = f => f<0.5?[initial,0]:[mass*v1*v1/2,v2*v2/2]}
+{@body const carts = [{x:266+40*(time-1)*u,m:mass,v:u,color:"#087e82"},{x:318+40*Math.max(0,time-1)*v,m:1,v:v,color:"#c25632"}]}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[mass,elasticity,speed])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>小车碰撞</title>
+    <badge>p = {momentum.toFixed(1)} kg·m/s</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="小车碰撞">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <path d="M27 151H613 M27 160H613" stroke="#877762" stroke-width={3}/>
+    <path d="M30 156H610" stroke="#ac9b83" stroke-width={7} stroke-dasharray="3 12"/>
+    <line x1={292} x2={292} y1={56} y2={175} stroke="#a79581" stroke-dasharray="4 5"/>
+    <svg-text x={32} y={42} fill="#414b50" font-size={18}>总动能 {energy.toFixed(2)} J</svg-text>
+    <svg-text x={608} y={42} text-anchor="end" fill="#9f4829" font-size={18}>损失 {(initial-energy).toFixed(2)} J</svg-text>
+    {#each carts as car,i}
+      <g transform={"translate("+car.x+" 129)"}>
+        <rect x={-26} y={-23} width={52} height={32} rx={5} fill={car.color}/>
+        <svg-text y={-1} fill="#ffffff" text-anchor="middle" font-size={15}>{car.m} kg</svg-text>
+        {#each [-15,15] as wheel}
+          <circle cx={wheel} cy={14} r={8} fill="#36434b"/><circle cx={wheel} cy={14} r={3} fill="#c7cfc9"/>
+        {/each}
+        <svg-text y={i?75:-43} font-size={18} text-anchor="middle" fill={car.color}>{car.v.toFixed(2)} m/s</svg-text>
+      </g>
+    {/each}
+    <rect x={34} y={192} width={190} height={10} rx={5} fill="#d4c5b4"/>
+    <rect x={34} y={192} width={190*energy/initial} height={10} rx={5} fill="#405a68"/>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>左车动能 (J) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>右车动能 (J) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {time.toFixed(2)} s</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">2 s</svg-text>
+  </svg>
+  <timeline duration={6} fps={24} autoplay loop/>
+  <text>{!after?"右车静止，碰撞发生在第 1 秒。改变恢复系数，比较碰撞前后的总动量和动能。":elasticity===1?"弹性碰撞中，总动量和总动能都守恒。":elasticity===0?"两车同速前进。总动量守恒，损失的动能转化为内能等。":"两车分开后总动量不变，总动能减小。试试 e = 0 和 e = 1。"} <math tex={String.raw`m_1u_1+m_2u_2=m_1v_1+m_2v_2`}/></text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="左车质量 (kg)" value={mass} min={1} max={4} step={0.5} onChange={setMass}/>
+    <slider label="恢复系数 e" value={elasticity} min={0} max={1} step={0.1} onChange={setElasticity}/>
+    <slider label="左车初速 (m/s)" value={speed} min={1} max={4} step={0.5} onChange={setSpeed}/>
+  </grid>
+</card>

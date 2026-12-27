@@ -1,0 +1,75 @@
+{@body const [omega,setOmega] = DIL.useState(3.9)}
+{@body const [damping,setDamping] = DIL.useState(1)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/12}
+{@body const response = w=>1/Math.hypot(16-w*w,damping*w)}
+{@body const amplitude = response(omega)}
+{@body const phase = Math.atan2(damping*omega,16-omega*omega)}
+{@body const peak = Math.sqrt(16-damping*damping/2)}
+{@body const x = amplitude*Math.cos(omega*t-phase)}
+{@body const block = 159+176*x}
+{@body const coil = Array.from({length:21},(_,i)=>[22+(block-50)*i/20,116+(i===0||i===20?0:i%2?11:-11)].join(",")).join(" ")}
+{@body const curve = DIL.useMemo(()=>Array.from({length:201},(_,i)=>[384+i*1.06,192-response(i*0.04)*292].join(",")).join(" "),[damping])}
+{@body const graph = u=>[amplitude*Math.cos(omega*12*u-phase),Math.cos(omega*12*u)/16]}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[omega,damping])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>Driven oscillator</title>
+    <badge>A = {amplitude.toFixed(3)} m</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="Driven oscillator">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <path d="M22 64V150H315" stroke="#817262" stroke-width={6} fill="none"/>
+    <line x1={159} x2={159} y1={54} y2={162} stroke="#968975" stroke-dasharray="4 4"/>
+    <polyline points={coil} stroke="#566773" fill="none" stroke-width={3}/>
+    <g transform={"translate("+block+" 116)"}>
+      <rect x={-28} y={-29} width={56} height={58} rx={8} fill="#087e82"/>
+      <svg-text y={5} text-anchor="middle" fill="white" font-size={17}>1 kg</svg-text>
+      <line y1={-48} y2={-48} x2={54*Math.cos(omega*t)} stroke="#c25632" stroke-width={5}/>
+      <circle cx={54*Math.cos(omega*t)} cy={-48} r={5} fill="#c25632"/>
+    </g>
+    <svg-text x={165} y={195} text-anchor="middle" fill="#564f45" font-size={16}>k = 16 N/m · F = 1 N</svg-text>
+    <path d="M384 36V192H602" fill="none" stroke="#887f72" stroke-width={2}/>
+    <polyline points={curve} stroke="#087e82" fill="none" stroke-width={3}/>
+    <line x1={384+26.5*omega} x2={384+26.5*omega} y1={192} y2={192-292*amplitude} stroke="#c25632" stroke-width={2}/>
+    <circle cx={384+26.5*omega} cy={192-292*amplitude} r={6} fill="#c25632"/>
+    <svg-text x={368} y={34} fill="#3d564e" font-size={16}>A</svg-text>
+    <svg-text x={484} y={217} text-anchor="middle" font-size={16} fill="#51483d">ω (0 – 8 rad/s)</svg-text>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>Motion x (m) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>F / k (m) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {t.toFixed(2)} s</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">12 s</svg-text>
+  </svg>
+  <timeline duration={12} fps={24} autoplay loop/>
+  <text>In steady state the motion lags the drive. Sweep the frequency to find the peak, then increase damping to lower it. ωᵣ ≈ {peak.toFixed(2)} rad/s <math tex={String.raw`A=\frac{F_0}{\sqrt{(k-m\omega^2)^2+(b\omega)^2}}`}/></text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="Drive frequency (rad/s)" value={omega} min={1} max={7} step={0.1} onChange={setOmega}/>
+    <slider label="Damping (N·s/m)" value={damping} min={0.5} max={3} step={0.1} onChange={setDamping}/>
+  </grid>
+</card>

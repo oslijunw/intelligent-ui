@@ -6,9 +6,9 @@
 
 Intelligent UI 是聊天應用程式的瀏覽器 SDK。模型可以在同一條文字串流中輸出 Markdown 和互動元件。讀者能一邊閱讀，一邊調整參數、查看圖表或比較方案。
 
-[下載 v0.2.0 瀏覽器版與範例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.0/intelligent-ui-0.2.0.zip) · [版本說明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.0) · TypeScript · ES Modules · [License](LICENSE)
+[下載 v0.2.1 瀏覽器版與範例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.1/intelligent-ui-0.2.1.zip) · [版本說明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.1) · TypeScript · ES Modules · [License](LICENSE)
 
-[快速開始](#quick-start) · [時間軸](#timeline) · [串流整合](#stream) · [範例](#gallery) · [元件](#components) · [整合說明](#integration)
+[快速開始](#quick-start) · [時間軸](#timeline) · [物理實驗](#physics) · [串流整合](#stream) · [範例](#gallery) · [元件](#components) · [整合說明](#integration)
 
 <table>
   <tr>
@@ -111,6 +111,8 @@ export async function showReply(element, id, chunks) {
 
 [幽靈塞車](examples/phantom-traffic.dil) · 觀察第 15 至 20 秒。車輛向右行駛，紅色低速區卻往反方向移動。將車輛數從 22 減到 12，再比較同一時刻的畫面。
 
+[![幽靈塞車](.github/screenshots/phantom-traffic.gif)](examples/phantom-traffic.dil)
+
 解壓縮後，使用 Node.js 20 或更新版本執行 `node scripts/playground.mjs`，開啟[本機範例](http://127.0.0.1:4173/#phantom-traffic)。
 
 每則訊息用一個 `<timeline>` 同步 SVG 與解說。`DIL.useTimeline()` 會傳回播放秒數。設定 `autoplay` 後會在串流結束時播放。停用 AppBlock 也可拖曳進度，播放時間不會寫入儲存的狀態。
@@ -123,11 +125,30 @@ export async function showReply(element, id, chunks) {
 <timeline duration={4} fps={24} autoplay loop/>
 ```
 
+<a name="physics"></a>
+
+## 物理實驗
+
+點選實驗名稱查看 DIL 原始碼。在 Playground 選擇實驗，拖曳時間軸，比較運動軌跡、曲線與公式。
+
+<a href="examples/pendulum.dil"><img src=".github/screenshots/pendulum.gif" alt="單擺與雙擺" width="48%"></a> <a href="examples/induction.dil"><img src=".github/screenshots/induction.gif" alt="磁鐵穿過線圈" width="48%"></a>
+
+| 力學 | 電磁學 |
+| --- | --- |
+| [斜拋運動](examples/projectile.dil) | [勞侖茲力](examples/lorentz.dil) |
+| [斜面與靜摩擦](examples/incline.dil) | [速度選擇器](examples/velocity-selector.dil) |
+| [小車碰撞](examples/collision.dil) | [磁鐵穿過線圈](examples/induction.dil) |
+| [單擺與雙擺](examples/pendulum.dil) | [交流發電機](examples/generator.dil) |
+| [受迫振動與共振](examples/resonance.dil) | [質譜儀與同位素](examples/mass-spectrometer.dil) |
+| [重力軌道與逃逸](examples/orbit.dil) | [LC 自由振盪](examples/lc.dil) |
+
+在速度選擇器中分別反轉電場、磁場或電荷。將兩種場都設為零，觀察粒子是否維持等速度直線運動。
+
 <a name="gallery"></a>
 
 ## 更多互動範例
 
-ZIP 包含 9 個使用模擬資料的範例，提供[中文原始碼](examples)和[英文原始碼](examples/en)。
+ZIP 包含 21 個使用模擬資料的範例，提供[中文原始碼](examples)和[英文原始碼](examples/en)。
 
 <table>
   <tr>
@@ -218,7 +239,7 @@ export function restoreMessage(element, messageId, text) {
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
 | `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-數據來自本機建置的 v0.2.0 瀏覽器檔案。將累計文字交給 `inspectSource`，一般 Markdown 沿用現有的渲染器，遇到公式或 DIL 再載入完整 SDK。
+數據來自本機建置的 v0.2.1 瀏覽器檔案。將累計文字交給 `inspectSource`，一般 Markdown 沿用現有的渲染器，遇到公式或 DIL 再載入完整 SDK。
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -249,7 +270,7 @@ SDK 接收文字。請選擇能遵循 DIL 提示詞的模型，並以實際需�
 目前可透過 GitHub Releases 下載，尚未發佈到 npm。若要使用下方的套件名稱，請先在 SDK 儲存庫執行 `npm pack`，再到應用程式專案中安裝產生的套件檔。
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.2.0.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.1.tgz
 ```
 
 | 進入點 | 用途 |

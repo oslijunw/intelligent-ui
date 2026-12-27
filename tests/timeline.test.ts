@@ -143,6 +143,9 @@ it.each([['examples', '车流恢复'], ['examples/en', 'Flow restored']])(
   expect(positions()[14]).toBeGreaterThan(start[14]);
   expect(shadow().textContent).toContain('+8.6 m/s');
   expect(shadow().textContent).toContain('-6.7 m/s');
+  const wavePath = shadow().querySelector('path[stroke="#d3442d"]')!.getAttribute('d')!;
+  expect(wavePath.trim()).toMatch(/^M[0-9.]+ [0-9.]+ L/);
+  expect(wavePath).not.toMatch(/NaN|Infinity/);
   seek(15); expect(positions()).toEqual(start);
   seek(20);
   const count = shadow().querySelector<HTMLInputElement>('[data-d-component="slider"] input')!;

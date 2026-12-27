@@ -30,7 +30,7 @@ it('connects the local examples, editor, stream controls and state inspector', a
   const code = byId('code') as HTMLTextAreaElement;
   const select = byId('demo') as HTMLSelectElement;
   const preview = () => byId('answer').firstElementChild!.shadowRoot!.querySelector('.dil-root')!;
-  expect(select.options).toHaveLength(9);
+  expect(select.options).toHaveLength(21);
   expect(preview().querySelector('svg')).toBeTruthy();
   code.select(); code.dispatchEvent(new Event('beforeinput'));
   code.value = '{@body const [n,setN]=DIL.useState(3)}<button onClick={()=>setN(n+1)}>{n}</button>';
@@ -54,6 +54,12 @@ it('connects the local examples, editor, stream controls and state inspector', a
   select.value = 'phantom-traffic'; select.dispatchEvent(new Event('change')); await flush();
   expect(preview().querySelector('[data-d-component="timeline"]')).toBeTruthy();
   expect(preview().textContent).toContain('幽灵堵车');
+  select.value = 'waves'; select.dispatchEvent(new Event('change')); await flush();
+  select.value = 'velocity-selector'; select.dispatchEvent(new Event('change')); await flush();
+  expect(preview().querySelector('.katex')).toBeTruthy();
+  [...preview().querySelectorAll('button')].find(b => b.textContent === '反转电场')!.click();
+  await flush();
+  expect(JSON.parse(byId('state').textContent!).electric).toBe(1.5);
   select.value = 'waves'; select.dispatchEvent(new Event('change')); await flush();
   harness.instances.forEach(instance => instance.dispose());
 });

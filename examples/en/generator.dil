@@ -1,0 +1,77 @@
+{@body const [frequency,setFrequency] = DIL.useState(1)}
+{@body const [field,setField] = DIL.useState(0.5)}
+{@body const [turns,setTurns] = DIL.useState(50)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/10}
+{@body const omega = 2*pi*frequency}
+{@body const theta = omega*progress*3}
+{@body const peak = turns*field*0.02*omega}
+{@body const graph = f=>[peak*Math.sin(3*f*omega),peak*Math.cos(3*f*omega)]}
+{@body const dx = 80*Math.sin(theta)+32*Math.cos(theta)}
+{@body const dy = 28*Math.cos(theta)}
+{@body const loop = s=>[[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]].map(([i,j])=>[320+i*dx*s,119+j*61*s+i*dy*s].join(",")).join(" ")}
+{@body const link = turns*field*0.02*Math.cos(theta)}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[frequency,field,turns])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>AC generator</title>
+    <badge>Peak {peak.toFixed(2)} V</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="AC generator">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    {#each [0,1,2,3,4] as i}
+      <path transform={"translate(120 "+(49+35*i)+")"} d="M0 0H400l-11 -5m11 5l-11 5" stroke="#92a798" stroke-width={2} fill="none"/>
+    {/each}
+    <rect x={30} y={26} width={80} height={185} rx={10} fill="#b14c36"/>
+    <rect x={530} y={26} width={80} height={185} rx={10} fill="#336988"/>
+    <svg-text x={70} y={128} text-anchor="middle" font-size={30} fill="white">N</svg-text>
+    <svg-text x={570} y={128} text-anchor="middle" font-size={30} fill="white">S</svg-text>
+    <path d="M320 18V222" stroke="#617079" stroke-width={5}/>
+    {#each [0.9,0.95,1] as scale}
+      <polyline points={loop(scale)} fill="none" stroke="#9b5734" stroke-width={3} stroke-linejoin="round"/>
+    {/each}
+    <line x1={320} y1={119} x2={320+65*Math.cos(theta)-26*Math.sin(theta)} y2={119-23*Math.sin(theta)} stroke="#3a5364" stroke-width={4}/>
+    <circle cx={320+65*Math.cos(theta)-26*Math.sin(theta)} cy={119-23*Math.sin(theta)} r={5} fill="#3a5364"/>
+    <circle cx={320+dx} cy={119+dy-61} r={6} fill="#c25632" stroke="#fff" stroke-width={2}/>
+    <rect x={127} y={19} width={165} height={30} rx={8} fill="#fffdf8"/>
+    <svg-text x={209} y={40} text-anchor="middle" font-size={16} fill="#8d4f31">NΦ = {link.toFixed(2)} Wb</svg-text>
+    <svg-text x={500} y={216} text-anchor="end" font-size={16} fill="#4e504b">A = 0.02 m²</svg-text>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>EMF (V) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>ωNΦ (V) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {(progress*3).toFixed(2)} s</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">3 s</svg-text>
+  </svg>
+  <timeline duration={10} fps={24} autoplay loop/>
+  <text>Initially the coil normal points along the field. EMF peaks in magnitude at zero flux. Spinning faster raises both frequency and amplitude. <math tex={String.raw`\mathcal E=NBA\omega\sin(\omega t)`}/></text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="Frequency (Hz)" value={frequency} min={0.5} max={2} step={0.25} onChange={setFrequency}/>
+    <slider label="Field (T)" value={field} min={0.1} max={0.9} step={0.1} onChange={setField}/>
+    <slider label="Turns" value={turns} min={10} max={100} step={10} onChange={setTurns}/>
+  </grid>
+</card>

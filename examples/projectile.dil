@@ -1,0 +1,77 @@
+{@body const [angle,setAngle] = DIL.useState(55)}
+{@body const [speed,setSpeed] = DIL.useState(24)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/8}
+{@body const a = angle*pi/180}
+{@body const vx = speed*Math.cos(a)}
+{@body const vy0 = speed*Math.sin(a)}
+{@body const flight = 2*vy0/9.81}
+{@body const time = progress*flight}
+{@body const vy = vy0-9.81*time}
+{@body const x = vx*time}
+{@body const y = vy0*time-4.905*time*time}
+{@body const range = vx*flight}
+{@body const scale = Math.min(494/(speed*speed/9.81),139/(vy0*vy0/19.62))}
+{@body const arc = b => Array.from({length:81},(_,i)=>{const s=i*2*speed*Math.sin(b)/(80*9.81);return [54+scale*s*speed*Math.cos(b),198-scale*s*(speed*Math.sin(b)-4.905*s)].join(",")}).join(" ")}
+{@body const tracks = DIL.useMemo(()=>[arc(pi/4),arc(a)],[speed,angle])}
+{@body const px = 54+x*scale}
+{@body const py = 198-y*scale}
+{@body const graph = u => [vx,vy0-9.81*u*flight]}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[angle,speed])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>斜抛运动</title>
+    <badge>射程 {range.toFixed(1)} m</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="斜抛运动">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <rect x={10} y={198} width={620} height={23} rx={6} fill="#d4dfc2"/>
+    <path d="M22 198H618" stroke="#73906a" stroke-width={2}/>
+    <polyline points={tracks[0]} fill="none" stroke="#938571" stroke-dasharray="5 6" stroke-width={2}/>
+    <polyline points={tracks[1]} fill="none" stroke="#597894" stroke-width={2.5}/>
+    <svg-text x={30} y={39} font-size={17} fill="#6e675c">虚线 45°</svg-text>
+    <svg-text x={608} y={39} text-anchor="end" font-size={17} fill="#36566a">h = {Math.max(0,y).toFixed(1)} m</svg-text>
+    <line x1={px} x2={px} y1={py} y2={198} stroke="#597894" stroke-dasharray="3 5"/>
+    <path d={"M"+px+" "+py+" h"+vx*0.88} stroke="#087e82" stroke-width={4}/>
+    <path d={"M"+px+" "+py+" v"+(-vy*0.88)} stroke="#c25632" stroke-width={4}/>
+    <line x1={px} y1={py} x2={px+vx*0.88} y2={py-vy*0.88} stroke="#33434e" stroke-width={2.5}/>
+    <circle cx={px} cy={py} r={8} fill="#33434e" stroke="white" stroke-width={2}/>
+    <circle cx={px-2} cy={py-2} r={2} fill="#dbe9f6"/>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>vₓ (m/s) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>vᵧ (m/s) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {time.toFixed(2)} s</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">{flight.toFixed(2)} s</svg-text>
+  </svg>
+  <timeline duration={8} fps={24} autoplay loop/>
+  <text>{progress<0.5?"忽略空气阻力。水平速度不变，竖直速度每秒减小 9.81 m/s。":"最高点只有竖直速度为零。比较虚线，同高度起落时 45° 的射程最大。"} <math tex={String.raw`R=\frac{v_0^2\sin(2\theta)}{g}`}/></text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="发射角 (°)" value={angle} min={15} max={75} step={1} onChange={setAngle}/>
+    <slider label="初速 (m/s)" value={speed} min={12} max={32} step={1} onChange={setSpeed}/>
+  </grid>
+</card>

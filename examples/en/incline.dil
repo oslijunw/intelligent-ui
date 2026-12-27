@@ -1,0 +1,84 @@
+{@body const [angle,setAngle] = DIL.useState(24)}
+{@body const [mu,setMu] = DIL.useState(0.4)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/7}
+{@body const a = angle*pi/180}
+{@body const normal = 9.81*Math.cos(a)}
+{@body const pull = 9.81*Math.sin(a)}
+{@body const slips = pull>mu*normal}
+{@body const friction = slips?0.8*mu*normal:pull}
+{@body const accel = pull-friction}
+{@body const span = slips?Math.sqrt(10/accel):4}
+{@body const time = progress*span}
+{@body const distance = accel*time*time/2}
+{@body const distanceAt = f=>accel*Math.pow(f*span,2)/2}
+{@body const graph = u => [pull*distanceAt(u),-friction*distanceAt(u)]}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[angle,mu])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>Friction on a ramp</title>
+    <badge>{slips?"Sliding":"At rest"} · a = {accel.toFixed(2)} m/s²</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="Friction on a ramp">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <path d={"M48 51 L"+(48+290*Math.cos(a))+" "+(51+290*Math.sin(a))+" H48 Z"} fill="#d9c6a9"/>
+    <g transform={"translate(48 51) rotate("+angle+")"}>
+      <path d="M0 0H290" stroke="#705941" stroke-width={5}/>
+      {#each [0,1,2,3,4,5] as i}
+        <path d={"M"+(22+i*49)+" 4v8"} stroke="#8c7253" stroke-width={2}/>
+      {/each}
+      <g transform={"translate("+(22+distance*49)+" -16)"}>
+        <rect x={-18} y={-14} width={36} height={28} rx={5} fill="#b86b38" stroke="#84451f" stroke-width={2}/>
+        <path d="M-11 -9L11 9 M-11 9L11 -9" stroke="#edbe84" stroke-width={3}/>
+      </g>
+    </g>
+    <g transform="translate(489 110)">
+      <circle r={87} fill="#fffaf1"/>
+      <g transform={"rotate("+angle+")"}>
+        <rect x={-15} y={-15} width={30} height={30} rx={4} fill="#d2af76"/>
+        <path d={"M0 0V"+(-normal*7.5)+"l-5 7m5 -7l5 7"} stroke="#526ca1" stroke-width={3} fill="none"/>
+        <line x2={pull*11} stroke="#087e82" stroke-width={4}/>
+        <line x2={-friction*11} stroke="#c25632" stroke-width={4}/>
+      </g>
+      <path d="M0 0V74l-5 -7m5 7l5 -7" fill="none" stroke="#39464c" stroke-width={3}/>
+      <circle r={4} fill="#37434b"/>
+    </g>
+    <svg-text x={490} y={218} text-anchor="middle" font-size={17} fill="#51483b">s = {distance.toFixed(2)} m · m = 1 kg</svg-text>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>Gravity work (J) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>Friction work (J) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {time.toFixed(2)} s</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">{span.toFixed(2)} s</svg-text>
+  </svg>
+  <timeline duration={7} fps={24} autoplay loop/>
+  <text>{slips?"tan θ exceeds μₛ. The block slides from rest with μₖ = 0.8 μₛ. Net force along the ramp determines acceleration.":"Static friction balances the downhill force, so neither does work. Increase the angle until tan θ exceeds μₛ."} <math tex={String.raw`mg\sin\theta>\mu_s mg\cos\theta`}/></text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="Slope (°)" value={angle} min={5} max={35} step={1} onChange={setAngle}/>
+    <slider label="Static friction μₛ" value={mu} min={0.1} max={0.8} step={0.05} onChange={setMu}/>
+  </grid>
+</card>

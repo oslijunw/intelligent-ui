@@ -1,0 +1,81 @@
+{@body const [ratio,setRatio] = DIL.useState(1.1)}
+{@body const [direction,setDirection] = DIL.useState(1)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/14}
+{@body const energy = ratio*ratio/2-1}
+{@body const bound = energy<0}
+{@body const span = bound?Math.min(18,2*pi/Math.pow(-2*energy,1.5)):10}
+{@body const rate = ([x,y,u,v])=>{const k=-1/Math.pow(x*x+y*y,1.5);return [u,v,k*x,k*y]}}
+{@body const propagate = ()=>{const h=span/2400,shift=(q,k,d)=>q.map((z,i)=>z+d*k[i]);let q=[1,0,0,ratio*direction];const out=[q];for(let j=1;j<=2400;j++){const a=rate(q),b=rate(shift(q,a,h/2)),c=rate(shift(q,b,h/2)),d=rate(shift(q,c,h));q=q.map((z,i)=>z+h*(a[i]+2*b[i]+2*c[i]+d[i])/6);if(j%5===0)out.push(q)}return out}}
+{@body const track = DIL.useMemo(propagate,[ratio,direction])}
+{@body const at = f=>{const j=Math.min(479,Math.floor(480*f));return track[j].map((z,i)=>z+(track[j+1][i]-z)*(480*f-j))}}
+{@body const state = at(progress)}
+{@body const radius = Math.hypot(state[0],state[1])}
+{@body const scale = DIL.useMemo(()=>92/Math.max(...track.map(q=>Math.hypot(q[0],q[1]))),[track])}
+{@body const trail = DIL.useMemo(()=>track.map(q=>[scale*q[0],-scale*q[1]].join(",")).join(" "),[track])}
+{@body const graph = f=>{const [x,y,u,v]=at(f);return [(u*u+v*v)/2,-1/Math.hypot(x,y)]}}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[ratio,direction])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>Orbits and escape</title>
+    <badge>{bound?(ratio===1?"Circular":"Elliptic"):"Escape"}</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="Orbits and escape">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#1c3140"/>
+    {#each Array.from({length:49},(_,i)=>i) as i}
+      <circle cx={25+(i*173)%585} cy={22+(i*127)%198} r={i%3?0.9:1.5} fill="#afc2cd"/>
+    {/each}
+    <g transform="translate(206 121)">
+      <circle r={scale} stroke="#718492" stroke-dasharray="3 5" fill="none"/>
+      <polyline points={trail} stroke="#73dcd2" stroke-width={2} fill="none"/>
+      <circle r={11} fill="#ffb951" opacity={0.25}/><circle r={6} fill="#ffca66"/>
+      <g transform={"translate("+state[0]*scale+" "+(-state[1]*scale)+")"}>
+        <g transform={"rotate("+(-Math.atan2(state[1],state[0])*180/pi)+")"}>
+          <path d="M0 0H-26l6 -4m-6 4l6 4" stroke="#f49365" stroke-width={2.5} fill="none"/>
+        </g>
+        <circle r={5} fill="#f5ffff" stroke="#56b5bf" stroke-width={2}/>
+      </g>
+    </g>
+    <svg-text x={384} y={69} font-size={18} fill="#f0c27e">GM = 1 · r(0) = 1</svg-text>
+    <svg-text x={384} y={111} font-size={22} fill="#d2f2f4">r = {radius.toFixed(3)}</svg-text>
+    <svg-text x={384} y={150} font-size={22} fill="#d2f2f4">ε = {energy.toFixed(3)}</svg-text>
+    <svg-text x={384} y={193} font-size={16} fill="#ffac85">Arrow points inward</svg-text>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>Kinetic / mass {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>Potential / mass {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {(progress*span).toFixed(2)}</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">{span.toFixed(2)}</svg-text>
+  </svg>
+  <timeline duration={14} fps={24} autoplay loop/>
+  <text>For a tangential launch in scaled units, specific energy is <math tex={String.raw`\varepsilon=\frac{v^2}{2}-\frac{1}{r}`}/>. Escape starts at <math tex={String.raw`\sqrt{2}`}/> times the circular speed.</text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="Launch / circular speed" value={ratio} min={0.85} max={1.7} step={0.05} onChange={setRatio}/>
+    <slider label="Direction (±1)" value={direction} min={-1} max={1} step={2} onChange={setDirection}/>
+  </grid>
+</card>

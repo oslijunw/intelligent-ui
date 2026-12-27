@@ -39,12 +39,12 @@ it.each(entries)('streams, runs and restores $id without AppBlock', async ({ id 
   const root = () => host.firstElementChild!.shadowRoot!.querySelector('.dil-root')!;
   expect(root().querySelector('svg')).toBeTruthy();
   const initial = view.getState();
-  const control = controls[id];
+  const control = controls[id] ?? '[data-d-component="slider"] input';
   const action = control.includes('input') ? root().querySelector<HTMLInputElement>(control) :
     [...root().querySelectorAll('button')].find(button => button.textContent?.includes(control));
   expect(action).toBeTruthy();
   if (action instanceof HTMLInputElement && action.type === 'range') {
-    action.value = '12';
+    action.value = action.value === action.min ? action.max : action.min;
     action.dispatchEvent(new Event('input', {bubbles:true}));
   } else action!.click();
   await flush();

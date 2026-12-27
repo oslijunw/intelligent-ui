@@ -1,0 +1,84 @@
+{@body const [angle,setAngle] = DIL.useState(135)}
+{@body const [offset,setOffset] = DIL.useState(0.5)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/16}
+{@body const rate = ([a,b,u,v,c,w])=>{const d=a-b,h=Math.cos(d),s=Math.sin(d),p=-19.62*Math.sin(a)-v*v*s,q=-9.81*Math.sin(b)+u*u*s;return [u,v,(p-h*q)/(2-h*h),(2*q-h*p)/(2-h*h),w,-9.81*Math.sin(c)]}}
+{@body const add = (x,k,h)=>x.map((v,i)=>v+h*k[i])}
+{@body const advance = (x,h)=>{const a=rate(x),b=rate(add(x,a,h/2)),c=rate(add(x,b,h/2)),d=rate(add(x,c,h));return x.map((v,i)=>v+h*(a[i]+2*b[i]+2*c[i]+d[i])/6)}}
+{@body const integrate = delta=>{const a=angle*pi/180;let x=[a,(angle+delta)*pi/180,0,0,a,0];const data=[x];for(let i=1;i<=3200;i++){x=advance(x,0.005);if(i%4===0)data.push(x)}return data}}
+{@body const runs = DIL.useMemo(()=>[integrate(0),integrate(offset)],[angle,offset])}
+{@body const sample = (run,u)=>{const n=Math.min(799,Math.floor(u*800));return run[n].map((v,i)=>v+(run[n+1][i]-v)*(800*u-n))}}
+{@body const tip = ([a,b])=>[Math.sin(a)+Math.sin(b),Math.cos(a)+Math.cos(b)]}
+{@body const now = runs.map(r=>sample(r,progress))}
+{@body const tips = now.map(tip)}
+{@body const gap = Math.hypot(tips[0][0]-tips[1][0],tips[0][1]-tips[1][1])}
+{@body const trail = run=>Array.from({length:61},(_,i)=>tip(sample(run,Math.max(0,progress-(60-i)/400))).map(x=>(x*49).toFixed(1)).join(",")).join(" ")}
+{@body const graph = u=>runs.map(r=>tip(sample(r,u))[0])}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[angle,offset])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>单摆与双摆</title>
+    <badge>Δr = {gap.toFixed(3)} m</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="单摆与双摆">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <path d="M238 24V216" stroke="#d2c8b8"/>
+    <g transform="translate(126 110)">
+      <circle r={72} stroke="#cabda8" stroke-dasharray="4 4" fill="none"/>
+      <line y2={75} stroke="#ac9a81" stroke-dasharray="5 4"/>
+      <g transform={"rotate("+(-now[0][4]*180/pi)+")"}>
+        <line y2={72} stroke="#5a6269" stroke-width={3}/><circle cy={72} r={10} fill="#485968"/>
+      </g>
+      <circle r={5} fill="#27383b"/>
+    </g>
+    <svg-text x={126} y={216} font-size={16} fill="#514a40" text-anchor="middle">单摆 · 1 m</svg-text>
+    <g transform="translate(427 119)">
+      <circle r={98} fill="none" stroke="#cabda8" stroke-dasharray="4 4"/>
+      {#each now as state,i}
+        <g stroke={i?"#c25632":"#087e82"} fill={i?"#c25632":"#087e82"}>
+          <polyline points={trail(runs[i])} fill="none" opacity={0.46} stroke-width={2}/>
+          <polyline points={"0,0 "+49*Math.sin(state[0])+","+49*Math.cos(state[0])+" "+49*tips[i][0]+","+49*tips[i][1]} stroke-width={3} fill="none"/>
+          <circle cx={49*Math.sin(state[0])} cy={49*Math.cos(state[0])} r={6}/>
+          <circle cx={49*tips[i][0]} cy={49*tips[i][1]} r={8}/>
+        </g>
+      {/each}
+      <circle r={5} fill="#26383c"/>
+    </g>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>双摆 A · x (m) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>双摆 B · x (m) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {t.toFixed(1)} s</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">16 s</svg-text>
+  </svg>
+  <timeline duration={16} fps={24} autoplay loop/>
+  <text>{offset===0?"两套等质量双摆的初始条件完全相同，轨迹重合。":"双摆 B 的下杆偏转角稍有不同。比较大角度与小角度释放时，两条末端轨迹何时分开。"} <math tex={String.raw`\ddot{\theta}=-\frac{g}{L}\sin\theta\quad\text{(单摆)}`}/></text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="释放角 (°)" value={angle} min={20} max={160} step={5} onChange={setAngle}/>
+    <slider label="扰动 (°)" value={offset} min={0} max={2} step={0.1} onChange={setOffset}/>
+  </grid>
+</card>

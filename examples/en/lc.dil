@@ -1,0 +1,87 @@
+{@body const [inductance,setInductance] = DIL.useState(20)}
+{@body const [capacitance,setCapacitance] = DIL.useState(50)}
+{@body const [voltage,setVoltage] = DIL.useState(5)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/12}
+{@body const L = inductance/1000}
+{@body const C = capacitance/1e6}
+{@body const omega = 1/Math.sqrt(L*C)}
+{@body const period = 2*pi/omega}
+{@body const span = 0.016}
+{@body const theta = omega*progress*span}
+{@body const potential = voltage*Math.cos(theta)}
+{@body const current = C*voltage*omega*Math.sin(theta)}
+{@body const total = 0.5*C*voltage*voltage*1e6}
+{@body const graph = f=>[total*Math.cos(f*omega*span)**2,total*Math.sin(f*omega*span)**2]}
+{@body const sign = Math.sign(potential)}
+{@body const marks = Math.round(7*Math.abs(Math.cos(theta)))}
+{@body const travel = 100*(1-Math.cos(theta))}
+{@body const coil = "M476 55"+Array.from({length:6},()=>"a11 11 0 0 1 0 22").join("")}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[inductance,capacitance,voltage])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>LC oscillations</title>
+    <badge>Total energy {fmt(total)} μJ</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="LC oscillations">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <path d="M150 98V38H476V55 M476 187V204H150V144" fill="none" stroke="#46565d" stroke-width={4}/>
+    <rect x={84} y={98} width={132} height={46} fill="#87c9bb" opacity={0.55*Math.abs(Math.cos(theta))}/>
+    {#each [-1,1] as side}
+      <rect x={84} y={117+side*23} width={132} height={8} rx={2} fill={side*sign<0?"#ba5537":"#356e8b"}/>
+      {#each Array.from({length:marks},(_,i)=>i) as i}
+        <svg-text x={150+(i-(marks-1)/2)*17} y={127+side*39} text-anchor="middle" fill={side*sign<0?"#bd593a":"#336783"} font-size={18}>{side*sign<0?"+":"−"}</svg-text>
+      {/each}
+    {/each}
+    <g opacity={Math.abs(Math.sin(theta))}>
+      {#each [22,36,50] as r}
+        <ellipse cx={486} cy={121} rx={r} ry={r*1.5} fill="none" stroke="#d78f44" stroke-width={2}/>
+      {/each}
+    </g>
+    <path d={coil} stroke="#9f5436" stroke-width={5} fill="none"/>
+    {#each Array.from({length:9},(_,i)=>i) as i}
+      <circle cx={165+(i*304/9+travel)%304} cy={38} r={4.6} fill="#e5a140"/>
+      <circle cx={464-(i*304/9+travel)%304} cy={204} r={4.6} fill="#e5a140"/>
+    {/each}
+    <svg-text x={321} y={95} text-anchor="middle" fill="#087e82" font-size={20}>U = {potential.toFixed(2)} V</svg-text>
+    <svg-text x={321} y={137} text-anchor="middle" fill="#b35029" font-size={20}>I = {(current*1000).toFixed(1)} mA</svg-text>
+    <svg-text x={321} y={175} text-anchor="middle" fill="#586166" font-size={17}>T = {(period*1000).toFixed(2)} ms</svg-text>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>Electric (μJ) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>Magnetic (μJ) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {(progress*16).toFixed(2)} ms</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">16 ms</svg-text>
+  </svg>
+  <timeline duration={12} fps={24} autoplay loop/>
+  <text>In an ideal circuit the two energies exchange while their sum stays constant. Current magnitude peaks at zero capacitor voltage. <math tex={String.raw`T=2\pi\sqrt{LC}`}/></text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="Inductance (mH)" value={inductance} min={5} max={50} step={5} onChange={setInductance}/>
+    <slider label="Capacitance (μF)" value={capacitance} min={10} max={100} step={5} onChange={setCapacitance}/>
+    <slider label="Initial voltage (V)" value={voltage} min={1} max={10} step={1} onChange={setVoltage}/>
+  </grid>
+</card>

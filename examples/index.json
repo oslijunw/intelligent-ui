@@ -34,5 +34,53 @@
   {
     "id": "phantom-traffic",
     "title": "幽灵堵车"
+  },
+  {
+    "id": "projectile",
+    "title": "斜抛运动"
+  },
+  {
+    "id": "incline",
+    "title": "斜面与静摩擦"
+  },
+  {
+    "id": "collision",
+    "title": "小车碰撞"
+  },
+  {
+    "id": "pendulum",
+    "title": "单摆与双摆"
+  },
+  {
+    "id": "resonance",
+    "title": "受迫振动与共振"
+  },
+  {
+    "id": "orbit",
+    "title": "引力轨道与逃逸"
+  },
+  {
+    "id": "lorentz",
+    "title": "洛伦兹力与圆周运动"
+  },
+  {
+    "id": "velocity-selector",
+    "title": "速度选择器"
+  },
+  {
+    "id": "mass-spectrometer",
+    "title": "质谱仪与同位素"
+  },
+  {
+    "id": "induction",
+    "title": "磁铁穿过线圈"
+  },
+  {
+    "id": "generator",
+    "title": "交流发电机"
+  },
+  {
+    "id": "lc",
+    "title": "LC 自由振荡"
   }
 ]

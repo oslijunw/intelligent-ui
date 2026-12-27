@@ -5,7 +5,7 @@
 {@body const position = x => (x+186)%264}
 {@body const probe = count-8}
 {@body const sample = s => {const k=Math.min(599,Math.floor(s*20));return frames[k].map((c,i)=>{const b=frames[k+1][i],u=s*20-k,x=c.x+(b.x-c.x)*u;return {x:x,v:c.v+(b.v-c.v)*u,brake:c.brake,p:position(x)}})}}
-{@body const center = list => {const low=list.filter(c=>c.v<3);return low.length?low.reduce((sum,c)=>sum+c.p,0)/low.length:null}}
+{@body const center = list => {const low=list.filter(c=>c.v<3);return low.length?low.reduce((sum,c)=>sum+position(c.x),0)/low.length:null}}
 {@body const cars = sample(t)}
 {@body const slow = cars.filter(c=>c.v<3)}
 {@body const avg = Math.round(cars.reduce((s,c)=>s+c.v,0)*3.6/count)}

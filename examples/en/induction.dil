@@ -1,0 +1,84 @@
+{@body const [speed,setSpeed] = DIL.useState(0.12)}
+{@body const [turns,setTurns] = DIL.useState(40)}
+{@body const [polarity,setPolarity] = DIL.useState(1)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/10}
+{@body const span = 0.48/speed}
+{@body const z = f=>0.48*(f-0.5)}
+{@body const sigma = 0.07}
+{@body const flux = f=>polarity*turns*Math.exp(-0.5*(z(f)/sigma)**2)}
+{@body const emf = f=>flux(f)*speed*z(f)/(sigma*sigma)}
+{@body const graph = f=>[flux(f),emf(f)]}
+{@body const needle = 58*emf(progress)/180}
+{@body const coils = Array.from({length:turns/5},(_,i)=>298+(i-(turns/5-1)/2)*6)}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[speed,turns,polarity])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(progress)}
+{@body const cursor = 58+552*progress}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>Magnet through a coil</title>
+    <badge>EMF {emf(progress).toFixed(1)} mV</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="Magnet through a coil">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <path d="M42 130H595" stroke="#ab9e87" stroke-dasharray="6 4"/>
+    <path d={"M"+coils[0]+" 186V208H493V98 M"+coils[coils.length-1]+" 186V196H476V98"} stroke="#956342" stroke-width={3} fill="none"/>
+    {#each coils as cx}
+      <ellipse cx={cx} cy={130} rx={15} ry={56} fill="none" stroke="#825336" stroke-width={3}/>
+    {/each}
+    <g transform={"translate("+(298+z(progress)*895)+" 130)"}>
+      {#each [-1,1] as sign}
+        <rect x={sign<0?-56:0} y={-19} width={56} height={38} fill={sign*polarity>0?"#bf5237":"#34718b"}/>
+        <svg-text x={sign*29} y={7} text-anchor="middle" font-size={20} fill="white">{sign*polarity>0?"N":"S"}</svg-text>
+      {/each}
+      <path d="M-28 -34H28l-8 -5m8 5l-8 5" stroke="#414f52" stroke-width={2} fill="none"/>
+    </g>
+    {#each coils as cx}
+      <path d={"M"+cx+" 74a15 56 0 0 1 0 112"} stroke="#ce8843" stroke-width={3.2} fill="none"/>
+    {/each}
+    <g transform="translate(485 81)">
+      <rect x={-76} y={-60} width={152} height={77} rx={12} fill="#fffaf2" stroke="#b29b7a"/>
+      <path d="M-48 -20Q0 -67 48 -20" fill="none" stroke="#867760" stroke-width={2}/>
+      <svg-text x={-62} y={-17} fill="#a6472a" font-size={18}>−</svg-text>
+      <svg-text x={51} y={-17} fill="#a6472a" font-size={18}>+</svg-text>
+      <path transform={"rotate("+needle+")"} d="M0 0V-44" stroke="#c25632" stroke-width={3}/>
+      <circle r={5} fill="#523e30"/>
+    </g>
+    <svg-text x={32} y={45} font-size={18} fill="#58493c">N = {turns} · z = {z(progress).toFixed(2)} m</svg-text>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>Flux linkage (mWb) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>EMF (mV) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {(span*progress).toFixed(2)} s</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">{span.toFixed(2)} s</svg-text>
+  </svg>
+  <timeline duration={10} fps={24} autoplay loop/>
+  <text>A Gaussian approximates flux per turn. At the center, flux magnitude peaks and the EMF crosses zero. <math tex={String.raw`\mathcal{E}=-\frac{d(N\Phi)}{dt}`}/></text>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="Speed (m/s)" value={speed} min={0.06} max={0.24} step={0.01} onChange={setSpeed}/>
+    <slider label="Turns" value={turns} min={10} max={80} step={5} onChange={setTurns}/>
+    <slider label="Leading pole (N +1 / S −1)" value={polarity} min={-1} max={1} step={2} onChange={setPolarity}/>
+  </grid>
+</card>
