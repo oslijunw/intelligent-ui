@@ -1,74 +1,130 @@
-{@body const [mass,setMass] = DIL.useState(28)}
-{@body const [voltage,setVoltage] = DIL.useState(1000)}
-{@body const [field,setField] = DIL.useState(0.45)}
 {@body const t = DIL.useTimeline()}
-{@body const pi = Math.PI}
-{@body const progress = t/8}
-{@body const charge = 1.602176634e-19}
-{@body const ions = [20,mass].map(a=>{const m=a*1.6605390666e-27,v=Math.sqrt(2*charge*voltage/m),r=m*v/(charge*field)*100;return {a:a,m:m,v:v,r:r,time:pi*m/(charge*field)*1e6}})}
-{@body const duration = ions[1].time}
-{@body const angle = (ion,f)=>Math.min(pi,pi*f*duration/ion.time)}
-{@body const graph = f=>ions.map(ion=>ion.r*(1-Math.cos(angle(ion,f))))}
-{@body const separation = 2*(ions[1].r-ions[0].r)}
-{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[mass,voltage,field])}
-{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
-{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
-{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
-{@body const reading = graph(progress)}
-{@body const cursor = 58+552*progress}
-{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+{@body const [voltage,setVoltage] = DIL.useState(1000)}
+{@body const [polarity,setPolarity] = DIL.useState(1)}
+{@body const [sign,setSign] = DIL.useState(1)}
+{@body const [electric,setElectric] = DIL.useState(7.66)}
+{@body const [magnet,setMagnet] = DIL.useState(80)}
+{@body const [length,setLength] = DIL.useState(18)}
+{@body const [slit,setSlit] = DIL.useState(2)}
+{@body const [analysis,setAnalysis] = DIL.useState(180)}
+{@body const [reverse,setReverse] = DIL.useState(false)}
+{@body const [mirror,setMirror] = DIL.useState(false)}
+{@body const [trails,setTrails] = DIL.useState(true)}
+{@body const [forces,setForces] = DIL.useState(true)}
+{@body const preset = k=>{setVoltage(1000);setPolarity(1);setSign(1);setElectric(k===20?7.86:k===22?7.49:7.66);setMagnet(80);setLength(18);setSlit(k?0.7:2);setAnalysis(180);setReverse(false);setMirror(false);setTrails(true);setForces(true)}}
+{@body const q = sign*1.602176634e-19}
+{@body const B = (reverse?-1:1)*magnet/1000}
+{@body const E = electric*1000}
+{@body const side = sign*(mirror?-1:1)}
+{@body const launched = polarity===sign}
+{@body const calculate = (mass,i)=>{const m=mass*1.6605390666e-27,v=Math.sqrt(2*Math.abs(q)*voltage/m),w=q*B/m,d=E/B,point=s=>[d*s+(v-d)*Math.sin(w*s)/w,(v-d)*(Math.cos(w*s)-1)/w],outside=s=>{const [x,y]=point(s);return x>=length/100||x<0||Math.abs(y)>=slit/1000};let b=0;if(launched){while(b<0.00003&&!outside(b))b+=1e-8;let a=b-1e-8;for(let j=0;j<32;j++){const c=(a+b)/2;if(outside(c))b=c;else a=c}}const [x,y]=point(b),pass=launched&&x>=length/100-1e-10,r=m*v/(Math.abs(q)*analysis/1000),hit=-side*200*r;const trace=Array.from({length:51},(_,j)=>{const [xx,yy]=point(b*j/50);return [162+186*xx*100/length,145-yy*16000]});return {pass,r,hit,v,x,y,trace,tag:i?"Ne-22":"Ne-20",color:i?"#c24e2e":"#087b87"}}}
+{@body const ions = DIL.useMemo(()=>[19.992440,21.991385].map(calculate),[voltage,polarity,sign,electric,magnet,reverse,length,slit,analysis,mirror])}
+{@body const count = ions.filter(ion=>ion.pass).length}
+{@body const separation = Math.abs(ions[1].hit-ions[0].hit)}
+{@body const scale = 51/ions[1].r}
+{@body const points = DIL.useMemo(()=>ions.map(ion=>{if(!launched)return [[39,145],[92,145]];const path=[[39,145],...ion.trace];if(ion.pass)for(let j=0;j<=80;j++){const a=Math.PI*j/80;path.push([419+scale*ion.r*Math.sin(a),145+side*scale*ion.r*(1-Math.cos(a))])}return path}),[ions])}
+{@body const line = DIL.useMemo(()=>points.map(path=>path.map(p=>p.map(v=>v.toFixed(2)).join(",")).join(" ")),[points])}
+{@body const locate = (i,u)=>{const path=points[i],f=Math.min(path.length-1,u<0.23?u/0.23:u<0.55?1+(u-0.23)*50/0.32:u<0.65?51+(u-0.55)*10:52+80*Math.min(1,(u-0.65)/0.3)),k=Math.min(path.length-2,Math.floor(f));return path[k].map((v,j)=>v+(path[k+1][j]-v)*(f-k))}}
+{@body const pocket = i=>320+(i===0?1:-1)*side*128}
+{@body const state = !launched?"未加速":count===0?"通道拦截":count===1?"单束通过":"Δy = "+separation.toFixed(2)+" cm"}
 <card gap={3}>
   <row align="center" justify="between" wrap>
-    <title>质谱仪与同位素</title>
-    <badge>Δx = {separation.toFixed(2)} cm</badge>
+    <title>质谱仪与同位素</title><badge>{state}</badge>
   </row>
-  <svg viewBox="0 0 640 408" width="100%" aria-label="质谱仪与同位素">
-    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
-    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
-    <rect x={28} y={22} width={584} height={163} rx={8} fill="#dce8e2"/>
-    {#each Array.from({length:42},(_,i)=>i) as i}
-      <circle cx={48+i%14*41} cy={46+Math.floor(i/14)*53} r={5} stroke="#92afa7" fill="none"/>
-      <circle cx={48+i%14*41} cy={46+Math.floor(i/14)*53} r={1.6} fill="#789d92"/>
+  <svg viewBox="0 0 640 476" width="100%" aria-label="氖离子经过加速区、速度选择器和分析磁场，下方放大显示探测器落点">
+    <rect width={640} height={476} rx={18} fill="#faf6ee"/>
+    <rect x={12} y={12} width={616} height={267} rx={14} fill="#efe8da"/>
+    <rect x={23} y={111} width={42} height={68} rx={8} fill="#475b61"/>
+    <svg-text x={44} y={99} text-anchor="middle" font-size={15} fill="#364b4f">离子源</svg-text>
+    <svg-text x={44} y={133} text-anchor="middle" font-size={16} fill="white">Ne{sign>0?"+":"−"}</svg-text>
+    <rect x={84} y={76} width={56} height={137} rx={8} fill="#f9d8a8"/>
+    <svg-text x={112} y={64} text-anchor="middle" font-size={16} fill="#684c29">加速区</svg-text>
+    {#each [0,1] as j}
+      <path transform={"translate("+(91+42*j)+" 145)"} d="M0 -52V-9 M0 9V52" stroke="#a96b28" stroke-width={4}/>
+      <svg-text x={102+j*20} y={122} text-anchor="middle" font-size={18} fill="#6d4924">{j===0&&polarity>0||j===1&&polarity<0?"+":"−"}</svg-text>
     {/each}
-    <rect x={136} y={185} width={469} height={10} rx={4} fill="#445965"/>
-    <path d="M89 220V166l-6 8m6 -8l6 8" stroke="#354755" fill="none" stroke-width={3}/>
-    <path d="M60 204H82 M96 204H117 M60 218H82 M96 218H117" stroke="#a87643" stroke-width={4}/>
-    {#each ions as ion,i}
-      <g transform="translate(89 185)">
-        <path d={"M0 0 a"+ion.r*18+" "+ion.r*18+" 0 0 1 "+ion.r*36+" 0"} fill="none" stroke={i?"#c25632":"#087e82"} stroke-width={2.5} stroke-dasharray="5 5"/>
-        <circle cx={18*reading[i]} cy={-18*ion.r*Math.sin(angle(ion,progress))} r={6.5} fill={i?"#c25632":"#087e82"} stroke="#fff" stroke-width={2}/>
-        <rect x={36*ion.r-2} y={1} width={4} height={12} fill={i?"#ff875d":"#39cdc3"}/>
+    <svg-text x={111} y={236} text-anchor="middle" font-size={16} fill="#614622">{voltage} V</svg-text>
+    <rect x={162} y={60} width={186} height={170} rx={10} fill="#d8e9df"/>
+    <svg-text x={255} y={43} text-anchor="middle" font-size={17} fill="#285e56">速度选择器</svg-text>
+    <path d={"M162 "+(145-16*slit)+"h186 M162 "+(145+16*slit)+"h186"} stroke="#538376" stroke-dasharray="4 4" fill="none"/>
+    <path d={"M348 60V"+(145-16*slit)+" M348 230V"+(145+16*slit)} stroke="#405e5a" stroke-width={5}/>
+    {#if forces&&launched}
+      {#each [sign*Math.sign(electric),sign*(reverse?1:-1)] as dir,j}
+        {#if dir}
+          <g transform={"translate("+(209+j*94)+" 145)"}>
+            <path transform={"scale(1 "+(-dir)+")"} d="M0 0V50l-5 -8m5 8l5 -8" fill="none" stroke={j?"#695293":"#9e5a16"} stroke-width={3}/>
+            <svg-text y={dir>0?-59:70} font-size={16} text-anchor="middle" fill={j?"#695293":"#874a17"}>{j?"qv × B":"qE"}</svg-text>
+          </g>
+        {/if}
+      {/each}
+    {/if}
+    <svg-text x={255} y={254} text-anchor="middle" font-size={15} fill="#285e56">{electric.toFixed(2)} kV/m · {reverse?"−":"+"}{magnet} mT</svg-text>
+    <rect x={400} y={24} width={216} height={242} rx={10} fill="#dde7ed"/>
+    <path d="M419 34V139 M419 151V256" stroke="#405463" stroke-width={5}/>
+    {#each [0,1,2,3,4,5] as k}
+      <g transform={"translate("+(511+k%3*38)+" "+(99+Math.floor(k/3)*94)+")"} stroke="#7e99a6" fill="none">
+        <circle r={8}/>{#if mirror}<path d="M-5 -5L5 5 M5 -5L-5 5"/>{:else}<circle r={2} fill="#7e99a6"/>{/if}
       </g>
     {/each}
-    <svg-text x={595} y={218} text-anchor="end" font-size={17} fill="#4c5a5d">探测板 · x = 2r</svg-text>
-    <circle cx={30} cy={258} r={5} fill="#087e82"/>
-    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>20 u · x (cm) {fmt(reading[0])}</svg-text>
-    <circle cx={333} cy={258} r={5} fill="#c25632"/>
-    <svg-text x={347} y={264} fill="#a04325" font-size={17}>{mass} u · x (cm) {fmt(reading[1])}</svg-text>
-    {#each [0,0.25,0.5,0.75,1] as u}
-      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    <svg-text x={533} y={61} text-anchor="middle" font-size={17} fill="#385865">分析磁场</svg-text>
+    <svg-text x={536} y={152} text-anchor="middle" font-size={17} fill="#385865">{mirror?"−":"+"}{analysis} mT</svg-text>
+    <svg-text x={531} y={244} text-anchor="middle" font-size={15} fill="#385865">探测板在左侧</svg-text>
+    {#each ions as ion,i}
+      {#if trails}<polyline points={line[i]} stroke={ion.color} stroke-width={2.5} opacity={0.85} fill="none"/>{/if}
+      {#if ion.pass}
+        <line x1={410} x2={428} y1={145+side*2*scale*ion.r} y2={145+side*2*scale*ion.r} stroke={ion.color} stroke-width={2.5}/>
+      {:else}
+        <path transform={"translate("+points[i].at(-1).join(" ")+")"} d="M-5 -5L5 5 M-5 5L5 -5" stroke={ion.color} stroke-width={3}/>
+      {/if}
+      {#each [0,0.5] as start}
+        <circle cx={locate(i,(t/12+start+i*0.024)%1)[0]} cy={locate(i,(t/12+start+i*0.024)%1)[1]} r={4} fill={ion.color} stroke="white" stroke-width={1.4}/>
+      {/each}
     {/each}
-    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
-    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
-    {#each [1,0] as side}
-      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
-    {/each}
-    {#each lines as points,j}
-      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
-    {/each}
-    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
-    {#each reading as value,j}
-      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
-    {/each}
-    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
-    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {(duration*progress).toFixed(2)} μs</svg-text>
-    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">{duration.toFixed(2)} μs</svg-text>
+    <svg-text x={26} y={310} font-size={18} fill="#344b51">探测板 · 落点放大</svg-text>
+    <svg-text x={612} y={310} text-anchor="end" font-size={16} fill="#605c56">向上为正 · y (cm)</svg-text>
+    <rect x={24} y={328} width={592} height={126} rx={10} fill="#f0ebe1"/>
+    {#if count>0}
+      <path d="M54 393H586l-8 -5m8 5l-8 5" fill="none" stroke="#93897b" stroke-width={2}/>
+      {#each ions as ion,i}
+        {#if ion.pass}
+          <g transform={"translate("+pocket(i)+" 393)"} fill={ion.color}>
+            <path d="M0 -30V9" stroke={ion.color} stroke-width={2}/>
+            <circle r={6}/>
+            <svg-text y={-39} font-size={18} text-anchor="middle">{ion.tag}</svg-text>
+            <svg-text y={41} font-size={22} text-anchor="middle">{ion.hit>0?"+":""}{ion.hit.toFixed(2)} cm</svg-text>
+          </g>
+        {/if}
+      {/each}
+      {#if count===2}
+        <path d="M192 379v-10h256v10" stroke="#8b8070" stroke-width={1.5} fill="none"/>
+        <svg-text x={320} y={358} font-size={17} text-anchor="middle" fill="#594d3f">{separation.toFixed(2)} cm</svg-text>
+      {/if}
+    {:else}
+      <svg-text x={320} y={399} fill="#6b5743" font-size={20} text-anchor="middle">无信号</svg-text>
+    {/if}
   </svg>
-  <timeline duration={8} fps={24} autoplay loop/>
-  <text>单价正离子从静止经同一电压加速后垂直进入磁场。半径 <math tex={String.raw`r=\frac{1}{B}\sqrt{\frac{2mU}{q}}`}/>。曲线在撞板后保持读数。</text>
+  <timeline duration={12} fps={24} autoplay loop/>
+  <text>{!launched?"加速极性与电荷不匹配，离子停在入口。":count===0?"两束都在选择器内被拦截。尝试恢复基线。":count===1?(ions[0].pass?"仅 Ne-20 通过。":"仅 Ne-22 通过。"):"两束经过同一加速电压，较重的 Ne-22 在分析磁场内弯曲半径更大。"}</text>
+  <row wrap>
+    <button onClick={()=>preset(0)}>基线</button>
+    <button onClick={()=>preset(20)}>只留 Ne-20</button>
+    <button onClick={()=>preset(22)}>只留 Ne-22</button>
+  </row>
+  <row wrap>
+    <button onClick={()=>setElectric(-electric)}>反转电场</button>
+    <button onClick={()=>setReverse(!reverse)}>反转选择磁场</button>
+    <button onClick={()=>setMirror(!mirror)}>反转分析磁场</button>
+    <button onClick={()=>setSign(-sign)}>电荷反号</button>
+    <button onClick={()=>setPolarity(-polarity)}>反转加速极性</button>
+  </row>
   <grid columns={[1,2]} gap={3}>
-    <slider label="第二种离子质量 (u)" value={mass} min={21} max={44} step={1} onChange={setMass}/>
-    <slider label="加速电压 (V)" value={voltage} min={500} max={1300} step={50} onChange={setVoltage}/>
-    <slider label="向外磁场 (T)" value={field} min={0.4} max={0.8} step={0.05} onChange={setField}/>
+    <slider label="加速电压 (V)" min={200} max={3000} step={50} value={voltage} onChange={setVoltage}/>
+    <slider label="电场 · 向上为正 (kV/m)" min={-14} max={14} step={0.01} value={electric} onChange={setElectric}/>
+    <slider label="选择磁场强度 (mT)" min={30} max={150} value={magnet} onChange={setMagnet}/>
+    <slider label="通道长度 (cm)" min={8} max={30} value={length} onChange={setLength}/>
+    <slider label="通道半宽 (mm)" min={0.3} max={5} step={0.1} value={slit} onChange={setSlit}/>
+    <slider label="分析磁场强度 (mT)" min={80} max={350} step={5} value={analysis} onChange={setAnalysis}/>
   </grid>
+  <row wrap><switch checked={trails} onChange={setTrails}>轨迹</switch><switch checked={forces} onChange={setForces}>入口受力</switch></row>
+  <text>通过后按入射速度重新准直。动画分段计时，落点按两束的理论间距自动缩放。 <math tex={String.raw`r=\frac{1}{|B_a|}\sqrt{\frac{2mU}{|q|}}`}/></text>
 </card>

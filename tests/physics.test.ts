@@ -4,7 +4,7 @@ import { compileSource } from '../src/compiler';
 import harness from './worker-harness.cjs';
 
 const ids = ['projectile', 'incline', 'collision', 'pendulum', 'resonance', 'orbit',
-  'lorentz', 'velocity-selector', 'mass-spectrometer', 'induction', 'generator', 'lc'];
+  'electric-field', 'lorentz', 'velocity-selector', 'mass-spectrometer', 'induction', 'generator', 'lc'];
 const source = (id: string) => readFileSync('examples/' + id + '.dil', 'utf8');
 
 function run(text: string, initialState: Record<string, number>) {
@@ -98,10 +98,56 @@ it('balances the selector and handles either field sign, zero fields and reverse
   expect(probe('velocity-selector','passes',{field:0,electric:0})).toBe(true);
 });
 
-it('predicts physical detector position and square-root mass scaling', () => {
-  const [a,b] = probe('mass-spectrometer','reading',{mass:40},1);
-  expect(b/a).toBeCloseTo(Math.SQRT2,7);
-  expect(a).toBeCloseTo(200*Math.sqrt(2*20*1.6605390666e-27*1000/1.602176634e-19)/0.45,6);
+it('shows the detector immediately and clears stale hits after a control change', () => {
+  const w = run(source('mass-spectrometer'), {});
+  const svg = () => harness.nodes(w.latest.tree, 'svg')[0];
+  const labels = () => harness.text(svg());
+  const click = (label: string) => {
+    const button = harness.nodes(w.latest.tree, 'button').find((n: any) => harness.text(n) === label);
+    w.trigger(button.p.onClick.__dilFn, []);
+    w.timelineFrame(6);
+    expect(JSON.stringify(svg())).not.toMatch(/NaN|Infinity|undefined/);
+  };
+  expect(harness.nodes(w.latest.tree, 'timeline')[0].p.autoplay).toBe(true);
+  expect(svg().p.minWidth).toBeUndefined();
+  expect(harness.text(w.latest.tree)).not.toMatch(/预测|判定|验证/);
+  expect(labels()).toContain('Ne-20');
+  expect(labels()).toContain('Ne-22');
+  click('只留 Ne-20');
+  expect(labels()).not.toContain('Ne-22');
+  click('只留 Ne-22');
+  expect(labels()).not.toContain('Ne-20');
+  click('反转电场');
+  expect(labels()).toContain('无信号');
+  expect(labels()).not.toMatch(/Ne-2[02]/);
+  click('基线');
+  expect(labels()).toContain('Ne-22');
+  click('反转分析磁场');
+  expect(labels()).toContain('Ne-20');
+  click('电荷反号');
+  expect(labels()).toContain('无信号');
+  click('反转加速极性');
+  expect(labels()).toContain('Ne-20');
+});
+
+it('preserves the zero-field path and updates both versions on charge changes', () => {
+  for (const dir of ['', 'en/']) {
+    const w = run(source(dir+'electric-field'), {});
+    const track = () => harness.nodes(w.latest.tree,'polyline')[2].p.points;
+    w.timelineFrame(5);
+    const original = track();
+    const change = (tag: string, value: number | string) => {
+      w.trigger(harness.nodes(w.latest.tree,tag)[0].p.onChange.__dilFn,[value]);
+      w.timelineFrame(5);
+      expect(track()).not.toMatch(/NaN|Infinity|undefined/);
+    };
+    change('segmented-control','negative');
+    expect(track()).not.toBe(original);
+    change('slider',0);
+    const zero = track();
+    change('segmented-control','positive');
+    expect(track()).toBe(zero);
+  }
 });
 
 it('checks Faraday polarity, generator phase and LC energy exchange', () => {

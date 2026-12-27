@@ -6,7 +6,7 @@
 
 Intelligent UI はチャットアプリ向けのブラウザー SDK です。モデルは Markdown と対話型コンポーネントを同じテキストストリームに出力します。読みながら値を変え、グラフを調べ、条件を比較できます。
 
-[サンプル付きの v0.2.1 をダウンロード](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.1/intelligent-ui-0.2.1.zip) · [リリースノート](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.1) · TypeScript · ES Modules · [License](LICENSE)
+[サンプル付きの v0.2.2 をダウンロード](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.2/intelligent-ui-0.2.2.zip) · [リリースノート](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.2) · TypeScript · ES Modules · [License](LICENSE)
 
 [クイックスタート](#quick-start) · [タイムライン](#timeline) · [物理実験](#physics) · [ストリーミング](#stream) · [サンプル](#gallery) · [コンポーネント](#components) · [連携の手引き](#integration)
 
@@ -131,24 +131,89 @@ ZIP を展開し、Node.js 20 以降で `node scripts/playground.mjs` を実行�
 
 実験名を選ぶと DIL ソースが開きます。Playground に貼り付け、時間軸を動かして軌道、グラフ、式を比較できます。
 
-<a href="examples/en/pendulum.dil"><img src=".github/screenshots/en/pendulum.gif" alt="単振り子と二重振り子" width="48%"></a> <a href="examples/en/induction.dil"><img src=".github/screenshots/en/induction.gif" alt="磁石とコイル" width="48%"></a>
+### [質量分析計](examples/en/mass-spectrometer.dil)
 
-| 力学 | 電磁気学 |
-| --- | --- |
-| [斜方投射](examples/en/projectile.dil) | [ローレンツ力](examples/en/lorentz.dil) |
-| [斜面と摩擦](examples/en/incline.dil) | [速度選別器](examples/en/velocity-selector.dil) |
-| [台車の衝突](examples/en/collision.dil) | [磁石とコイル](examples/en/induction.dil) |
-| [単振り子と二重振り子](examples/en/pendulum.dil) | [交流発電機](examples/en/generator.dil) |
-| [強制振動と共振](examples/en/resonance.dil) | [質量分析計](examples/en/mass-spectrometer.dil) |
-| [軌道と脱出速度](examples/en/orbit.dil) | [LC 振動](examples/en/lc.dil) |
+ネオンイオンの二つのビームが分離する様子を観察し、電場だけを反転させてください。下の拡大図に到達位置が表示され、両方が遮られると値が消えます。 [ローカルで質量分析計を開く](http://127.0.0.1:4173/#mass-spectrometer)
+
+[![質量分析計](.github/screenshots/en/mass-spectrometer.gif)](examples/en/mass-spectrometer.dil)
+
+### 電磁気学
 
 速度選別器で電場、磁場、電荷の符号をそれぞれ反転します。両方の場をゼロにして等速直線運動を確認してください。
+
+<table>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/electric-field.dil">平行板の電場反転</a></strong><br>
+      <a href=".github/screenshots/en/electric-field.gif"><img src=".github/screenshots/en/electric-field.gif" alt="平行板の電場反転" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/velocity-selector.dil">速度選別器</a></strong><br>
+      <a href=".github/screenshots/en/velocity-selector.gif"><img src=".github/screenshots/en/velocity-selector.gif" alt="速度選別器" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/lorentz.dil">ローレンツ力</a></strong><br>
+      <a href=".github/screenshots/en/lorentz.gif"><img src=".github/screenshots/en/lorentz.gif" alt="ローレンツ力" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/induction.dil">磁石とコイル</a></strong><br>
+      <a href=".github/screenshots/en/induction.gif"><img src=".github/screenshots/en/induction.gif" alt="磁石とコイル" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/generator.dil">交流発電機</a></strong><br>
+      <a href=".github/screenshots/en/generator.gif"><img src=".github/screenshots/en/generator.gif" alt="交流発電機" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/lc.dil">LC 振動</a></strong><br>
+      <a href=".github/screenshots/en/lc.gif"><img src=".github/screenshots/en/lc.gif" alt="LC 振動" width="100%"></a>
+    </td>
+</tr>
+</table>
+
+### 力学
+
+<table>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/projectile.dil">斜方投射</a></strong><br>
+      <a href=".github/screenshots/en/projectile.gif"><img src=".github/screenshots/en/projectile.gif" alt="斜方投射" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/incline.dil">斜面と摩擦</a></strong><br>
+      <a href=".github/screenshots/en/incline.gif"><img src=".github/screenshots/en/incline.gif" alt="斜面と摩擦" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/collision.dil">台車の衝突</a></strong><br>
+      <a href=".github/screenshots/en/collision.gif"><img src=".github/screenshots/en/collision.gif" alt="台車の衝突" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/pendulum.dil">単振り子と二重振り子</a></strong><br>
+      <a href=".github/screenshots/en/pendulum.gif"><img src=".github/screenshots/en/pendulum.gif" alt="単振り子と二重振り子" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/resonance.dil">強制振動と共振</a></strong><br>
+      <a href=".github/screenshots/en/resonance.gif"><img src=".github/screenshots/en/resonance.gif" alt="強制振動と共振" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/orbit.dil">軌道と脱出速度</a></strong><br>
+      <a href=".github/screenshots/en/orbit.gif"><img src=".github/screenshots/en/orbit.gif" alt="軌道と脱出速度" width="100%"></a>
+    </td>
+</tr>
+</table>
 
 <a name="gallery"></a>
 
 ## その他の操作例
 
-ZIP には模擬データを使った 21 例の[英語版](examples/en)と[中国語版](examples)が入っています。
+ZIP には模擬データを使った 22 例の[英語版](examples/en)と[中国語版](examples)が入っています。
 
 <table>
   <tr>
@@ -239,7 +304,7 @@ export function restoreMessage(element, messageId, text) {
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
 | `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-ローカルでビルドした v0.2.1 の測定値です。受信済みの全文を `inspectSource` で判定し、Markdown には既存のレンダラーを使い、数式や DIL が現れたら SDK 本体を読み込みます。
+ローカルでビルドした v0.2.2 の測定値です。受信済みの全文を `inspectSource` で判定し、Markdown には既存のレンダラーを使い、数式や DIL が現れたら SDK 本体を読み込みます。
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -270,7 +335,7 @@ DOM 要素に直接マウントできます。フレームワークを使う場�
 このバージョンは GitHub Releases で配布しており、npm には未公開です。SDK リポジトリで `npm pack` を実行してから、アプリのディレクトリで生成されたパッケージをインストールします。
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.2.1.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.2.tgz
 ```
 
 | エントリーポイント | 用途 |

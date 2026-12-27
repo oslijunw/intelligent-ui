@@ -30,7 +30,8 @@ it('connects the local examples, editor, stream controls and state inspector', a
   const code = byId('code') as HTMLTextAreaElement;
   const select = byId('demo') as HTMLSelectElement;
   const preview = () => byId('answer').firstElementChild!.shadowRoot!.querySelector('.dil-root')!;
-  expect(select.options).toHaveLength(21);
+  expect(select.options).toHaveLength(22);
+  expect([...select.options].map(option => option.value)).toEqual(expect.arrayContaining(['electric-field','mass-spectrometer']));
   expect(preview().querySelector('svg')).toBeTruthy();
   code.select(); code.dispatchEvent(new Event('beforeinput'));
   code.value = '{@body const [n,setN]=DIL.useState(3)}<button onClick={()=>setN(n+1)}>{n}</button>';

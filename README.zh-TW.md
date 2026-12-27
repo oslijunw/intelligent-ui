@@ -6,7 +6,7 @@
 
 Intelligent UI 是聊天應用程式的瀏覽器 SDK。模型可以在同一條文字串流中輸出 Markdown 和互動元件。讀者能一邊閱讀，一邊調整參數、查看圖表或比較方案。
 
-[下載 v0.2.1 瀏覽器版與範例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.1/intelligent-ui-0.2.1.zip) · [版本說明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.1) · TypeScript · ES Modules · [License](LICENSE)
+[下載 v0.2.2 瀏覽器版與範例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.2/intelligent-ui-0.2.2.zip) · [版本說明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.2) · TypeScript · ES Modules · [License](LICENSE)
 
 [快速開始](#quick-start) · [時間軸](#timeline) · [物理實驗](#physics) · [串流整合](#stream) · [範例](#gallery) · [元件](#components) · [整合說明](#integration)
 
@@ -131,24 +131,89 @@ export async function showReply(element, id, chunks) {
 
 點選實驗名稱查看 DIL 原始碼。在 Playground 選擇實驗，拖曳時間軸，比較運動軌跡、曲線與公式。
 
-<a href="examples/pendulum.dil"><img src=".github/screenshots/pendulum.gif" alt="單擺與雙擺" width="48%"></a> <a href="examples/induction.dil"><img src=".github/screenshots/induction.gif" alt="磁鐵穿過線圈" width="48%"></a>
+### [質譜儀與同位素](examples/mass-spectrometer.dil)
 
-| 力學 | 電磁學 |
-| --- | --- |
-| [斜拋運動](examples/projectile.dil) | [勞侖茲力](examples/lorentz.dil) |
-| [斜面與靜摩擦](examples/incline.dil) | [速度選擇器](examples/velocity-selector.dil) |
-| [小車碰撞](examples/collision.dil) | [磁鐵穿過線圈](examples/induction.dil) |
-| [單擺與雙擺](examples/pendulum.dil) | [交流發電機](examples/generator.dil) |
-| [受迫振動與共振](examples/resonance.dil) | [質譜儀與同位素](examples/mass-spectrometer.dil) |
-| [重力軌道與逃逸](examples/orbit.dil) | [LC 自由振盪](examples/lc.dil) |
+先觀察兩束氖離子的落點，再單獨反轉電場。下方放大圖顯示兩個落點的位置，兩束都被攔截時會清空讀數。 [開啟本機質譜儀](http://127.0.0.1:4173/#mass-spectrometer)
+
+[![質譜儀與同位素](.github/screenshots/mass-spectrometer.gif)](examples/mass-spectrometer.dil)
+
+### 電磁學
 
 在速度選擇器中分別反轉電場、磁場或電荷。將兩種場都設為零，觀察粒子是否維持等速度直線運動。
+
+<table>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/electric-field.dil">平行板電場反轉</a></strong><br>
+      <a href=".github/screenshots/electric-field.gif"><img src=".github/screenshots/electric-field.gif" alt="平行板電場反轉" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/velocity-selector.dil">速度選擇器</a></strong><br>
+      <a href=".github/screenshots/velocity-selector.gif"><img src=".github/screenshots/velocity-selector.gif" alt="速度選擇器" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/lorentz.dil">勞侖茲力</a></strong><br>
+      <a href=".github/screenshots/lorentz.gif"><img src=".github/screenshots/lorentz.gif" alt="勞侖茲力" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/induction.dil">磁鐵穿過線圈</a></strong><br>
+      <a href=".github/screenshots/induction.gif"><img src=".github/screenshots/induction.gif" alt="磁鐵穿過線圈" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/generator.dil">交流發電機</a></strong><br>
+      <a href=".github/screenshots/generator.gif"><img src=".github/screenshots/generator.gif" alt="交流發電機" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/lc.dil">LC 自由振盪</a></strong><br>
+      <a href=".github/screenshots/lc.gif"><img src=".github/screenshots/lc.gif" alt="LC 自由振盪" width="100%"></a>
+    </td>
+</tr>
+</table>
+
+### 力學
+
+<table>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/projectile.dil">斜拋運動</a></strong><br>
+      <a href=".github/screenshots/projectile.gif"><img src=".github/screenshots/projectile.gif" alt="斜拋運動" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/incline.dil">斜面與靜摩擦</a></strong><br>
+      <a href=".github/screenshots/incline.gif"><img src=".github/screenshots/incline.gif" alt="斜面與靜摩擦" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/collision.dil">小車碰撞</a></strong><br>
+      <a href=".github/screenshots/collision.gif"><img src=".github/screenshots/collision.gif" alt="小車碰撞" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/pendulum.dil">單擺與雙擺</a></strong><br>
+      <a href=".github/screenshots/pendulum.gif"><img src=".github/screenshots/pendulum.gif" alt="單擺與雙擺" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/resonance.dil">受迫振動與共振</a></strong><br>
+      <a href=".github/screenshots/resonance.gif"><img src=".github/screenshots/resonance.gif" alt="受迫振動與共振" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/orbit.dil">重力軌道與逃逸</a></strong><br>
+      <a href=".github/screenshots/orbit.gif"><img src=".github/screenshots/orbit.gif" alt="重力軌道與逃逸" width="100%"></a>
+    </td>
+</tr>
+</table>
 
 <a name="gallery"></a>
 
 ## 更多互動範例
 
-ZIP 包含 21 個使用模擬資料的範例，提供[中文原始碼](examples)和[英文原始碼](examples/en)。
+ZIP 包含 22 個使用模擬資料的範例，提供[中文原始碼](examples)和[英文原始碼](examples/en)。
 
 <table>
   <tr>
@@ -239,7 +304,7 @@ export function restoreMessage(element, messageId, text) {
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
 | `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-數據來自本機建置的 v0.2.1 瀏覽器檔案。將累計文字交給 `inspectSource`，一般 Markdown 沿用現有的渲染器，遇到公式或 DIL 再載入完整 SDK。
+數據來自本機建置的 v0.2.2 瀏覽器檔案。將累計文字交給 `inspectSource`，一般 Markdown 沿用現有的渲染器，遇到公式或 DIL 再載入完整 SDK。
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -270,7 +335,7 @@ SDK 接收文字。請選擇能遵循 DIL 提示詞的模型，並以實際需�
 目前可透過 GitHub Releases 下載，尚未發佈到 npm。若要使用下方的套件名稱，請先在 SDK 儲存庫執行 `npm pack`，再到應用程式專案中安裝產生的套件檔。
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.2.1.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.2.tgz
 ```
 
 | 進入點 | 用途 |

@@ -60,6 +60,10 @@
     "title": "引力轨道与逃逸"
   },
   {
+    "id": "electric-field",
+    "title": "平行板电场反转"
+  },
+  {
     "id": "lorentz",
     "title": "洛伦兹力与圆周运动"
   },

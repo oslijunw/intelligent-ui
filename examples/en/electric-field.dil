@@ -1,0 +1,104 @@
+{@body const [fieldEy,setFieldEy] = DIL.useState(4)}
+{@body const [incidentSpeed,setIncidentSpeed] = DIL.useState(2)}
+{@body const t = DIL.useTimeline()}
+{@body const pi = Math.PI}
+{@body const progress = t/8}
+{@body const [particleType,setParticleType] = DIL.useState("positive")}
+{@body const plateLength = 9}
+{@body const plateGap = 4}
+{@body const particleMass = 1e-6}
+{@body const chargeMagnitude = 1e-6}
+{@body const chargeSign = particleType === "positive" ? 1 : -1}
+{@body const charge = chargeSign * chargeMagnitude}
+{@body const accelerationY = charge * fieldEy / particleMass}
+{@body const exitTime = plateLength / incidentSpeed}
+{@body const collisionTime = accelerationY === 0 ? Infinity : Math.sqrt(plateGap / Math.abs(accelerationY))}
+{@body const willHitPlate = collisionTime <= exitTime}
+{@body const naturalStopTime = Math.min(exitTime, collisionTime)}
+{@body const motionTime = naturalStopTime * Math.min(1,progress/0.95)}
+{@body const displacementX = incidentSpeed * motionTime}
+{@body const displacementY = 0.5 * accelerationY * motionTime * motionTime}
+{@body const particleX = 113+46*displacementX}
+{@body const particleY = 121-46*displacementY}
+{@body const trajectory = u=>Array.from({length:61},(_,i)=>{const s=u*i/60;return [113+46*incidentSpeed*s,121-23*accelerationY*s*s].join(",")}).join(" ")}
+{@body const graph = f=>{const dy=0.5*accelerationY*Math.pow(naturalStopTime*f,2);return [dy,-dy]}}
+{@body const curves = DIL.useMemo(()=>Array.from({length:241},(_,i)=>graph(i/240)),[fieldEy,incidentSpeed])}
+{@body const limits = DIL.useMemo(()=>{const values=curves.flat();return [Math.min(0,...values),Math.max(1e-8,...values)]},[curves])}
+{@body const ordinate = v => 372-86*(v-limits[0])/(limits[1]-limits[0])}
+{@body const lines = DIL.useMemo(()=>curves[0].map((_,j)=>curves.map((pair,i)=>(58+552*i/240).toFixed(1)+","+ordinate(pair[j]).toFixed(2)).join(" ")),[curves])}
+{@body const reading = graph(motionTime/naturalStopTime)}
+{@body const cursor = 58+552*motionTime/naturalStopTime}
+{@body const fmt = v => Math.abs(v)<1e-7?"0":Number(v.toPrecision(3)).toString()}
+<card gap={3}>
+  <row align="center" justify="between" wrap>
+    <title>Reversing the electric field</title>
+    <badge>{progress>=0.95?(willHitPlate?"Plate hit":"Exit"):fieldEy===0?"Zero field":chargeSign>0?"Positive":"Negative"}</badge>
+  </row>
+  <svg viewBox="0 0 640 408" width="100%" aria-label="Reversing the electric field">
+    <rect width={640} height={408} rx={18} fill="#faf6ee"/>
+    <rect x={10} y={10} width={620} height={222} rx={14} fill="#f1ebde"/>
+    <rect x={113} y={29} width={414} height={184} fill="#e6ede8"/>
+    <path d="M43 121H579l-8 -4m8 4l-8 4" fill="none" stroke="#6e7d79" stroke-width={2}/>
+    <svg-text x={589} y={127} font-size={18} fill="#425358">x</svg-text>
+    <svg-text x={44} y={87} font-size={16} fill="#425358">Entry</svg-text>
+    <svg-text x={552} y={87} font-size={16} fill="#425358">Exit</svg-text>
+    {#each [-1,1] as side}
+      <rect x={109} y={side<0?13:213} width={422} height={16} rx={5} fill={fieldEy===0?"#89948d":side*fieldEy>0?"#c25632":"#416c9b"}/>
+      {#each [0,1,2,3,4,5,6,7,8] as i}
+        <svg-text x={128+i*48} y={side<0?27:227} text-anchor="middle" font-size={16} fill="white">{fieldEy===0?"":side*fieldEy>0?"+":"−"}</svg-text>
+      {/each}
+    {/each}
+    {#if fieldEy!==0}
+      {#each [153,213,273,333,393,453,505] as column}
+        <path transform={"translate("+column+" 121) scale(1 "+(-Math.sign(fieldEy))+")"} d="M0 -61V61l-5 -9m5 9l5 -9" fill="none" stroke="#95afa7" stroke-width={2}/>
+      {/each}
+    {/if}
+    <polyline points={trajectory(naturalStopTime)} transform="translate(0 242) scale(1 -1)" stroke="#c25632" stroke-width={2} stroke-dasharray="6 5" fill="none"/>
+    <polyline points={trajectory(naturalStopTime)} stroke="#087e82" stroke-width={2} stroke-dasharray="6 5" fill="none"/>
+    <polyline points={trajectory(motionTime)} stroke="#087e82" stroke-width={4} fill="none"/>
+    <g transform={"translate("+particleX+" "+particleY+")"}>
+      {#if accelerationY!==0&&Math.abs(displacementY)<0.86}
+        <path transform={"scale(1 "+(-Math.sign(accelerationY))+")"} d="M0 0V48l-5 -9m5 9l5 -9" fill="none" stroke="#713d80" stroke-width={3}/>
+        <svg-text x={8} y={-31*Math.sign(accelerationY)} font-size={16} fill="#713d80">qE</svg-text>
+      {/if}
+      <circle r={10} fill="#087e82" stroke="white" stroke-width={2}/>
+      <svg-text text-anchor="middle" y={6} font-size={19} fill="white">{chargeSign>0?"+":"−"}</svg-text>
+    </g>
+    <svg-text x={541} y={167} font-size={16} fill="#425358">x (m)</svg-text>
+    <svg-text x={541} y={193} font-size={19} fill="#087e82">{displacementX.toFixed(2)}</svg-text>
+    <circle cx={30} cy={258} r={5} fill="#087e82"/>
+    <svg-text x={44} y={264} fill="#126a6e" font-size={17}>Selected · y (m) {fmt(reading[0])}</svg-text>
+    <circle cx={333} cy={258} r={5} fill="#c25632"/>
+    <svg-text x={347} y={264} fill="#a04325" font-size={17}>Opposite · y (m) {fmt(reading[1])}</svg-text>
+    {#each [0,0.25,0.5,0.75,1] as u}
+      <line x1={58+552*u} y1={286} x2={58+552*u} y2={372} stroke="#e2ddd1"/>
+    {/each}
+    <path d="M58 286H610 M58 372H610" stroke="#ddd7c9"/>
+    <line x1={58} x2={610} y1={ordinate(0)} y2={ordinate(0)} stroke="#968f80"/>
+    {#each [1,0] as side}
+      <svg-text x={51} y={side?292:377} text-anchor="end" font-size={14} fill="#726959">{fmt(limits[side])}</svg-text>
+    {/each}
+    {#each lines as points,j}
+      <polyline points={points} fill="none" stroke={j?"#c25632":"#087e82"} stroke-width={2.6} stroke-linejoin="round"/>
+    {/each}
+    <line x1={cursor} x2={cursor} y1={282} y2={376} stroke="#4e443b" stroke-dasharray="4 3"/>
+    {#each reading as value,j}
+      <circle cx={cursor} cy={ordinate(value)} r={5.5} fill={j?"#c25632":"#087e82"} stroke="#ffffff" stroke-width={2}/>
+    {/each}
+    <svg-text x={58} y={396} font-size={15} fill="#675d50">0</svg-text>
+    <svg-text x={334} y={396} text-anchor="middle" font-size={16} fill="#51493e">t = {motionTime.toFixed(2)} s</svg-text>
+    <svg-text x={610} y={396} text-anchor="end" font-size={15} fill="#675d50">{naturalStopTime.toFixed(2)} s</svg-text>
+  </svg>
+  <timeline duration={8} fps={24} autoplay loop/>
+  <text>The particle has mass 1 mg and charge magnitude 1 μC. <math tex={String.raw`y=\frac{q E_y}{2m}t^2`}/> {fieldEy===0?"In zero field both paths coincide.":"Reversing either the field or the charge reverses the deflection."}</text>
+  <row wrap>
+    <button onClick={()=>setFieldEy(-fieldEy)}>Reverse field</button>
+    <button onClick={()=>setFieldEy(0)}>Zero field</button>
+    <button onClick={()=>{setFieldEy(4);setParticleType("positive");setIncidentSpeed(2)}}>Reset</button>
+  </row>
+  <segmented-control value={particleType} onChange={setParticleType} options={[{value:"positive",label:"Positive +q"},{value:"negative",label:"Negative −q"}]}/>
+  <grid columns={[1,2]} gap={3}>
+    <slider label="E · up positive (N/C)" value={fieldEy} min={-8} max={8} step={0.5} onChange={setFieldEy}/>
+    <slider label="Entry speed (m/s)" value={incidentSpeed} min={1} max={4} step={0.1} onChange={setIncidentSpeed}/>
+  </grid>
+</card>

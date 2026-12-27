@@ -6,7 +6,7 @@
 
 Intelligent UI ist ein Browser-SDK für Chat-Anwendungen. Das Modell liefert Markdown und interaktive Komponenten im selben Textstrom. Beim Lesen lassen sich Werte ändern, Diagramme erkunden und Szenarien vergleichen.
 
-[v0.2.1 mit Beispielen herunterladen](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.1/intelligent-ui-0.2.1.zip) · [Versionshinweise](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.1) · TypeScript · ES Modules · [License](LICENSE)
+[v0.2.2 mit Beispielen herunterladen](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.2/intelligent-ui-0.2.2.zip) · [Versionshinweise](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.2) · TypeScript · ES Modules · [License](LICENSE)
 
 [Schnellstart](#quick-start) · [Zeitachse](#timeline) · [Physikexperimente](#physics) · [Streaming](#stream) · [Beispiele](#gallery) · [Komponenten](#components) · [Integration](#integration)
 
@@ -131,24 +131,89 @@ Eine `<timeline>` pro Nachricht synchronisiert SVG und Text. `DIL.useTimeline()`
 
 Öffnen Sie ein Experiment und kopieren Sie den DIL-Quelltext in den Playground. Verschieben Sie den Zeitregler, um Bahn, Kurven und Formeln zu vergleichen.
 
-<a href="examples/en/pendulum.dil"><img src=".github/screenshots/en/pendulum.gif" alt="Einfach- und Doppelpendel" width="48%"></a> <a href="examples/en/induction.dil"><img src=".github/screenshots/en/induction.gif" alt="Magnet und Spule" width="48%"></a>
+### [Massenspektrometer](examples/en/mass-spectrometer.dil)
 
-| Mechanik | Elektromagnetismus |
-| --- | --- |
-| [Schräger Wurf](examples/en/projectile.dil) | [Lorentzkraft](examples/en/lorentz.dil) |
-| [Schiefe Ebene und Reibung](examples/en/incline.dil) | [Geschwindigkeitsfilter](examples/en/velocity-selector.dil) |
-| [Wagenstoß](examples/en/collision.dil) | [Magnet und Spule](examples/en/induction.dil) |
-| [Einfach- und Doppelpendel](examples/en/pendulum.dil) | [Wechselstromgenerator](examples/en/generator.dil) |
-| [Erzwungene Schwingung und Resonanz](examples/en/resonance.dil) | [Massenspektrometer](examples/en/mass-spectrometer.dil) |
-| [Umlaufbahn und Fluchtgeschwindigkeit](examples/en/orbit.dil) | [LC-Schwingkreis](examples/en/lc.dil) |
+Beobachten Sie die Trennung der beiden Neonstrahlen und kehren Sie dann nur das elektrische Feld um. Die Detailansicht zeigt beide Auftreffpunkte und blendet die Messwerte aus, wenn beide Strahlen blockiert sind. [Lokales Massenspektrometer öffnen](http://127.0.0.1:4173/#mass-spectrometer)
+
+[![Massenspektrometer](.github/screenshots/en/mass-spectrometer.gif)](examples/en/mass-spectrometer.dil)
+
+### Elektromagnetismus
 
 Kehren Sie beim Geschwindigkeitsfilter elektrisches Feld, Magnetfeld und Ladung einzeln um. Schalten Sie beide Felder aus, um die gleichförmige Bewegung zu prüfen.
+
+<table>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/electric-field.dil">Feldumkehr zwischen zwei Platten</a></strong><br>
+      <a href=".github/screenshots/en/electric-field.gif"><img src=".github/screenshots/en/electric-field.gif" alt="Feldumkehr zwischen zwei Platten" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/velocity-selector.dil">Geschwindigkeitsfilter</a></strong><br>
+      <a href=".github/screenshots/en/velocity-selector.gif"><img src=".github/screenshots/en/velocity-selector.gif" alt="Geschwindigkeitsfilter" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/lorentz.dil">Lorentzkraft</a></strong><br>
+      <a href=".github/screenshots/en/lorentz.gif"><img src=".github/screenshots/en/lorentz.gif" alt="Lorentzkraft" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/induction.dil">Magnet und Spule</a></strong><br>
+      <a href=".github/screenshots/en/induction.gif"><img src=".github/screenshots/en/induction.gif" alt="Magnet und Spule" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/generator.dil">Wechselstromgenerator</a></strong><br>
+      <a href=".github/screenshots/en/generator.gif"><img src=".github/screenshots/en/generator.gif" alt="Wechselstromgenerator" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/lc.dil">LC-Schwingkreis</a></strong><br>
+      <a href=".github/screenshots/en/lc.gif"><img src=".github/screenshots/en/lc.gif" alt="LC-Schwingkreis" width="100%"></a>
+    </td>
+</tr>
+</table>
+
+### Mechanik
+
+<table>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/projectile.dil">Schräger Wurf</a></strong><br>
+      <a href=".github/screenshots/en/projectile.gif"><img src=".github/screenshots/en/projectile.gif" alt="Schräger Wurf" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/incline.dil">Schiefe Ebene und Reibung</a></strong><br>
+      <a href=".github/screenshots/en/incline.gif"><img src=".github/screenshots/en/incline.gif" alt="Schiefe Ebene und Reibung" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/collision.dil">Wagenstoß</a></strong><br>
+      <a href=".github/screenshots/en/collision.gif"><img src=".github/screenshots/en/collision.gif" alt="Wagenstoß" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/pendulum.dil">Einfach- und Doppelpendel</a></strong><br>
+      <a href=".github/screenshots/en/pendulum.gif"><img src=".github/screenshots/en/pendulum.gif" alt="Einfach- und Doppelpendel" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/resonance.dil">Erzwungene Schwingung und Resonanz</a></strong><br>
+      <a href=".github/screenshots/en/resonance.gif"><img src=".github/screenshots/en/resonance.gif" alt="Erzwungene Schwingung und Resonanz" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/orbit.dil">Umlaufbahn und Fluchtgeschwindigkeit</a></strong><br>
+      <a href=".github/screenshots/en/orbit.gif"><img src=".github/screenshots/en/orbit.gif" alt="Umlaufbahn und Fluchtgeschwindigkeit" width="100%"></a>
+    </td>
+</tr>
+</table>
 
 <a name="gallery"></a>
 
 ## Weitere interaktive Beispiele
 
-Die ZIP-Datei enthält 21 Beispiele mit simulierten Daten auf [Englisch](examples/en) und [Chinesisch](examples).
+Die ZIP-Datei enthält 22 Beispiele mit simulierten Daten auf [Englisch](examples/en) und [Chinesisch](examples).
 
 <table>
   <tr>
@@ -239,7 +304,7 @@ Nutzen Sie natives DIL für Bedienelemente, Diagramme und Berechnungen. Binden S
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
 | `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-Lokale Messungen der v0.2.1. Prüfen Sie den bisherigen Text mit `inspectSource`. Behalten Sie Ihren Markdown-Renderer und laden Sie das vollständige SDK erst bei Formeln oder DIL.
+Lokale Messungen der v0.2.2. Prüfen Sie den bisherigen Text mit `inspectSource`. Behalten Sie Ihren Markdown-Renderer und laden Sie das vollständige SDK erst bei Formeln oder DIL.
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -270,7 +335,7 @@ Nutzen Sie das ZIP-Archiv oder erstellen Sie ein lokales Paket aus dem Repositor
 Diese Version ist auf GitHub Releases verfügbar und wurde noch nicht auf npm veröffentlicht. Führen Sie `npm pack` im SDK-Repository aus und installieren Sie das erzeugte Archiv anschließend im Verzeichnis Ihrer Anwendung.
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.2.1.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.2.tgz
 ```
 
 | Einstiegspunkt | Verwendung |

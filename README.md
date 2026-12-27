@@ -6,7 +6,7 @@
 
 Intelligent UI is a browser SDK for chat apps. The model writes Markdown and interactive components in one text stream. Readers can change a value, explore a chart or compare scenarios while the answer is still arriving.
 
-[Download v0.2.1 with examples](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.1/intelligent-ui-0.2.1.zip) · [Release notes](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.1) · TypeScript · ES Modules · [License](LICENSE)
+[Download v0.2.2 with examples](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.2/intelligent-ui-0.2.2.zip) · [Release notes](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.2) · TypeScript · ES Modules · [License](LICENSE)
 
 [Quick start](#quick-start) · [Timeline](#timeline) · [Physics labs](#physics) · [Streaming](#stream) · [Examples](#gallery) · [Components](#components) · [Integration notes](#integration)
 
@@ -131,24 +131,89 @@ One `<timeline>` per message drives both SVG and captions. `DIL.useTimeline()` r
 
 Select an experiment for its DIL source. In the Playground, switch to the matching experiment or paste the English source. The graphs, equations and animation share one clock.
 
-<a href="examples/en/pendulum.dil"><img src=".github/screenshots/en/pendulum.gif" alt="Single and double pendulums" width="48%"></a> <a href="examples/en/induction.dil"><img src=".github/screenshots/en/induction.gif" alt="Magnet through a coil" width="48%"></a>
+### [Mass spectrometer](examples/en/mass-spectrometer.dil)
 
-| Mechanics | Electromagnetism |
-| --- | --- |
-| [Projectile range](examples/en/projectile.dil) | [Lorentz force](examples/en/lorentz.dil) |
-| [Incline and friction](examples/en/incline.dil) | [Velocity selector](examples/en/velocity-selector.dil) |
-| [Cart collisions](examples/en/collision.dil) | [Magnet through a coil](examples/en/induction.dil) |
-| [Single and double pendulums](examples/en/pendulum.dil) | [AC generator](examples/en/generator.dil) |
-| [Driven oscillation and resonance](examples/en/resonance.dil) | [Mass spectrometer](examples/en/mass-spectrometer.dil) |
-| [Orbits and escape](examples/en/orbit.dil) | [LC oscillations](examples/en/lc.dil) |
+Watch the two neon beams separate, then reverse the electric field. The detector detail shows each arrival position and clears when both beams are blocked. [Open the mass spectrometer](http://127.0.0.1:4173/#mass-spectrometer)
+
+[![Mass spectrometer](.github/screenshots/en/mass-spectrometer.gif)](examples/en/mass-spectrometer.dil)
+
+### Electromagnetism
 
 In the velocity selector, reverse the electric field, magnetic field or charge separately. Set both fields to zero to check straight-line motion.
+
+<table>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/electric-field.dil">Parallel plates and field reversal</a></strong><br>
+      <a href=".github/screenshots/en/electric-field.gif"><img src=".github/screenshots/en/electric-field.gif" alt="Parallel plates and field reversal" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/velocity-selector.dil">Velocity selector</a></strong><br>
+      <a href=".github/screenshots/en/velocity-selector.gif"><img src=".github/screenshots/en/velocity-selector.gif" alt="Velocity selector" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/lorentz.dil">Lorentz force</a></strong><br>
+      <a href=".github/screenshots/en/lorentz.gif"><img src=".github/screenshots/en/lorentz.gif" alt="Lorentz force" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/induction.dil">Magnet through a coil</a></strong><br>
+      <a href=".github/screenshots/en/induction.gif"><img src=".github/screenshots/en/induction.gif" alt="Magnet through a coil" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/generator.dil">AC generator</a></strong><br>
+      <a href=".github/screenshots/en/generator.gif"><img src=".github/screenshots/en/generator.gif" alt="AC generator" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/lc.dil">LC oscillations</a></strong><br>
+      <a href=".github/screenshots/en/lc.gif"><img src=".github/screenshots/en/lc.gif" alt="LC oscillations" width="100%"></a>
+    </td>
+</tr>
+</table>
+
+### Mechanics
+
+<table>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/projectile.dil">Projectile range</a></strong><br>
+      <a href=".github/screenshots/en/projectile.gif"><img src=".github/screenshots/en/projectile.gif" alt="Projectile range" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/incline.dil">Incline and friction</a></strong><br>
+      <a href=".github/screenshots/en/incline.gif"><img src=".github/screenshots/en/incline.gif" alt="Incline and friction" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/collision.dil">Cart collisions</a></strong><br>
+      <a href=".github/screenshots/en/collision.gif"><img src=".github/screenshots/en/collision.gif" alt="Cart collisions" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/pendulum.dil">Single and double pendulums</a></strong><br>
+      <a href=".github/screenshots/en/pendulum.gif"><img src=".github/screenshots/en/pendulum.gif" alt="Single and double pendulums" width="100%"></a>
+    </td>
+</tr>
+<tr>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/resonance.dil">Driven oscillation and resonance</a></strong><br>
+      <a href=".github/screenshots/en/resonance.gif"><img src=".github/screenshots/en/resonance.gif" alt="Driven oscillation and resonance" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong><a href="examples/en/orbit.dil">Orbits and escape</a></strong><br>
+      <a href=".github/screenshots/en/orbit.gif"><img src=".github/screenshots/en/orbit.gif" alt="Orbits and escape" width="100%"></a>
+    </td>
+</tr>
+</table>
 
 <a name="gallery"></a>
 
 ## More interactive examples
 
-The ZIP includes all 21 examples in [English](examples/en) and [Chinese](examples). They use simulated data.
+The ZIP includes all 22 examples in [English](examples/en) and [Chinese](examples). They use simulated data.
 
 <table>
   <tr>
@@ -239,7 +304,7 @@ Use native DIL for controls, charts and calculations. Register trusted `renderer
 | `intelligent-ui-loader.js` | 4,878 | 2,499 |
 | `intelligent-ui.js` | 1,082,889 | 479,069 |
 
-Measured locally on the v0.2.1 browser files. Use `inspectSource` on accumulated text to keep plain Markdown in your existing renderer. Load the full SDK when math or DIL first appears.
+Measured locally on the v0.2.2 browser files. Use `inspectSource` on accumulated text to keep plain Markdown in your existing renderer. Load the full SDK when math or DIL first appears.
 
 ```js
 import { createLoader, inspectSource } from '/dist/intelligent-ui-loader.esm.js';
@@ -270,7 +335,7 @@ Use the release ZIP or build a local package from the repository.
 This version is available on GitHub Releases. It has not been published to npm. To use the package name below, run `npm pack` in the SDK repository and install the resulting archive in your application.
 
 ```sh
-npm install /path/to/nousagent-intelligent-ui-0.2.1.tgz
+npm install /path/to/nousagent-intelligent-ui-0.2.2.tgz
 ```
 
 | Entry point | Purpose |
