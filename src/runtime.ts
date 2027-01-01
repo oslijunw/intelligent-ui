@@ -37,6 +37,7 @@ export class MessageRuntime {
   private appBlockSources = new Map<string, AppBlockSource>();
   private lifetime = new AbortController();
   private eventPending = false;
+  private retainedAfterError = false;
   private destroyed = false;
   private sourceVersion = 0;
   private compiledDiagnosticKey = '';
@@ -62,6 +63,7 @@ export class MessageRuntime {
     this.view?.destroy(); this.view = undefined;
     this.timeline = undefined;
     this.tree = null; this.state = {}; this.runnerCreated = false; this.eventPending = false;
+    this.retainedAfterError = false;
     this.appBlockSources.clear();
     this.compiled = undefined;
     this.compiler = createMessageCompiler();
@@ -130,7 +132,7 @@ export class MessageRuntime {
       // Bound retained completed revisions, while the current message remains capped at 128 KiB.
       while (this.appBlockSources.size > 64) this.appBlockSources.delete(this.appBlockSources.keys().next().value!);
     }
-    catch (error) { this.report('compile-error', String(error)); if (!this.tree) this.errorPlaceholder(); return; }
+    catch (error) { this.report('compile-error', String(error)); this.recover(this.context()); return; }
     this.reportCompilation();
     const mode = this.options.mode ?? 'rich';
     if (mode === 'fallback' || mode === 'hidden') {
@@ -162,12 +164,13 @@ export class MessageRuntime {
       const sandbox = this.sandbox = createSandbox({
         onSnapshot: (snapshot: any) => {
           if (revision !== this.revision || this.destroyed) return;
+          const context = this.context(snapshot.diagnostics);
+          if (context.sourceVersion < this.sourceVersion && snapshot.reason !== 'event') return;
           if (snapshot.reason === 'event') this.eventPending = false;
           if (snapshot.error || !snapshot.tree) this.timeline?.fail();
           if (snapshot.error) {
-            this.report('render-error', snapshot.error.message, undefined, this.context(snapshot.diagnostics));
-            if (!this.tree) this.errorPlaceholder();
-            else this.diagnostics.emit({ phase: 'render', level: 'warn', code: 'render_recovery', action: 'retained' }, this.context(snapshot.diagnostics));
+            this.report('render-error', snapshot.error.message, undefined, context);
+            this.recover(context);
             return;
           }
           if (!snapshot.tree) {
@@ -176,7 +179,7 @@ export class MessageRuntime {
             return;
           }
           this.tree = snapshot.tree;
-          this.paintedContext = this.context(snapshot.diagnostics);
+          this.paintedContext = context;
           this.paint(snapshot.reason === 'timeline');
           if (snapshot.reason === 'timeline') this.timeline?.painted();
           if (this.paintedContext.sourceVersion === this.sourceVersion && !this.paintedContext.streaming && !this.current?.streaming) {
@@ -193,10 +196,14 @@ export class MessageRuntime {
         },
         onFailure: (error: any, stage?: string, context?: Partial<DiagnosticContext>) => {
           if (revision !== this.revision || this.destroyed) return;
+          const failed = this.context(context);
+          if (failed.sourceVersion < this.sourceVersion) {
+            this.diagnostics.error('sandbox-error', failed, stage);
+            return;
+          }
           this.timeline?.fail(stage === 'timeout');
-          this.report('sandbox-error', String(error?.message ?? error), stage, this.context(context));
-          if (!this.tree) this.errorPlaceholder();
-          else this.diagnostics.emit({ phase: 'render', level: 'warn', code: 'render_recovery', action: 'retained' }, this.context(context));
+          this.report('sandbox-error', String(error?.message ?? error), stage, failed);
+          this.recover(failed);
         },
         onProtocol: (entry: unknown) => {
           if (revision === this.revision && !this.destroyed) this.diagnostics.protocol(entry, this.context());
@@ -208,7 +215,7 @@ export class MessageRuntime {
       }).catch(error => {
         if (revision !== this.revision || this.destroyed) return;
         this.report('sandbox-unavailable', String(error));
-        if (!this.tree) this.errorPlaceholder();
+        this.recover(this.context());
       });
     } else if (this.sandbox.connected) this.pushProgram();
   }
@@ -246,8 +253,22 @@ export class MessageRuntime {
     if (!playback) this.motion.beforeUpdate();
     this.view.update(applyPolicy(this.tree, this.options, 0, { value: 0 }, event => this.diagnostics.emit(event, this.paintedContext ?? this.context())));
     this.didPaint();
+    if (this.retainedAfterError && this.paintedContext?.sourceVersion === this.sourceVersion) {
+      this.retainedAfterError = false;
+      this.diagnostics.emit({ phase: 'render', level: 'info', code: 'render_recovered', action: 'recovered' }, this.paintedContext);
+    }
     if (!playback) this.motion.afterUpdate({ streaming: Boolean(this.current?.streaming), complete: this.options.renderStrategy === 'complete' });
     this.container.setAttribute('aria-busy', String(Boolean(this.current?.streaming)));
+  }
+
+  private recover(context: DiagnosticContext) {
+    this.retainedAfterError = true;
+    // Static Markdown may have painted without returning a cleanup callback.
+    if (this.tree || this.preserving || (this.container.hasChildNodes() && !this.container.querySelector('[data-iui-loading]'))) {
+      this.diagnostics.emit({ phase: 'render', level: 'warn', code: 'render_recovery', action: 'retained' }, context);
+      return;
+    }
+    this.errorPlaceholder();
   }
 
   private errorPlaceholder() {

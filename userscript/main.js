@@ -128,6 +128,8 @@ export function start(loadSDK) {
     observer.observe(document, {
       childList: true, subtree: true, characterData: enabled, attributes: true,
       attributeFilter: ['data-language', 'data-lang', 'class',
+        'data-is-streaming', 'data-streaming', 'data-message-status', 'aria-busy',
+        'data-testid', 'aria-label', 'hidden', 'aria-hidden',
         'contenteditable', 'data-chat-id', 'data-thread-id', 'data-conversation-id', 'data-status', 'data-send-status'],
     });
     schedule();

@@ -21,7 +21,7 @@ const { readBalanced } = require('./scanner');
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 const LAYOUT = new Set(['column', 'card', 'box', 'row', 'grid', 'grid-item']);
 const TEXT = new Set(['title', 'caption', 'label', 'text', 'badge', 'bold']);
-const OPAQUE = new Set(['code', 'pre', 'code-block', 'svg', 'AppBlock']);
+const OPAQUE = new Set(['code', 'pre', 'code-block', 'AppBlock']);
 
 // Source positions always refer to the original input. Never reparse a string
 // attribute as Markdown, an element or an executable expression.
@@ -47,7 +47,7 @@ function textContent(node, source, issues) {
 function prepareDocument(nodes, source, options, issues) {
   const document = [];
   const custom = new Set((options.componentNames || []).map(name => name.toLowerCase()));
-  function visit(list, scope, top = false) {
+  function visit(list, scope, top = false, svg = false) {
     for (const node of list) {
       if (node.type === 'stmt') {
         if (!top && (node.name !== 'body' || !scope)) {
@@ -67,13 +67,19 @@ function prepareDocument(nodes, source, options, issues) {
       } else if (node.type === 'if' || node.type === 'each') {
         for (const branch of node.type === 'if' ? node.branches : [node]) {
           const local = [];
-          visit(branch.body, local);
+          visit(branch.body, local, false, svg);
           if (local.length) branch.statements = local;
         }
-      } else if (node.type === 'element' && !OPAQUE.has(node.name)) {
+      } else if (node.type === 'element' && !OPAQUE.has(node.name) && node.fencedSvgSource === undefined) {
         const builtin = !custom.has(node.name.toLowerCase());
-        if (builtin && TEXT.has(node.name)) textContent(node, source, issues);
-        visit(node.children, builtin && LAYOUT.has(node.name) ? scope : null);
+        // SVG text keeps SVG semantics. Only branch/row-local declarations
+        // can cross a group, never turn SVG children into global bindings.
+        if (svg || node.name === 'svg') {
+          visit(node.children, scope !== document && node.name === 'g' ? scope : null, false, true);
+        } else {
+          if (builtin && TEXT.has(node.name)) textContent(node, source, issues);
+          visit(node.children, builtin && LAYOUT.has(node.name) ? scope : null);
+        }
       }
     }
   }

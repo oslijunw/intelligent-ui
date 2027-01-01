@@ -24,6 +24,62 @@ const payload = (source: string, sourceVersion = 1, streaming = false) => {
 };
 
 describe('structured diagnostics through the actual compiler and Worker', () => {
+  it('isolates a failed simulation and retains controls on later source repairs', async () => {
+    const { view, events, root } = start();
+    const source = `<column>
+{/* ===== 模拟计算 ===== */}
+{@body const [cap,setCap] = DIL.useState(1200)}
+{@body const simulate = () => {
+  for (let h = 0; h < 48; h++) { const effStorageCap = cap }
+  return {effStorageCap}
+}}
+{@body const sim = DIL.useMemo(() => simulate(), [cap])}
+{@body const trend = DIL.useMemo(() => sim.hours.map(x => x.power), [sim])}
+<title text={sim.effStorageCap}/>
+<slider value={cap} onChange={setCap} min={200} max={5000} label="储能"/>
+<text color={badColor.value}>后续内容</text>
+</column>`;
+    view.update({ messageId: 'mars', text: source });
+    await flush();
+    expect(root.querySelector('.dil-title')?.textContent).toBe('—');
+    expect(root.textContent).toContain('后续内容');
+    const slider = root.querySelector<HTMLInputElement>('input[type=range]')!;
+    expect(slider.value).toBe('1200');
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'memo_failed', phase: 'evaluate', stage: 'memo', location: { line: 8, column: 1 } }),
+      expect.objectContaining({ code: 'attribute_failed', location: { line: 12, column: 13 } }),
+    ]));
+    expect(JSON.stringify(events)).not.toMatch(/effStorageCap|badColor|1200|模拟计算/);
+    expect(events.some(e => e.phase === 'sandbox' && e.level === 'error')).toBe(false);
+    slider.value = '1500';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    const repaired = source.replace('return {effStorageCap}', 'return {effStorageCap:cap,hours:[]}').replace('badColor.value', '"secondary"');
+    view.update({ messageId: 'mars', text: repaired });
+    await flush();
+    expect(root.querySelector('.dil-title')?.textContent).toBe('1500');
+    expect(root.querySelector('input')).toBe(slider);
+    expect(view.getState()).toMatchObject({ cap: 1500 });
+  });
+
+  it('classifies startup, evaluation and timeout errors without hiding working controls', async () => {
+    const { view, events, root } = start();
+    view.update({ messageId: 'm', text: '<button onClick={()=>{}}>工作中</button>' });
+    await flush();
+    const sandbox = harness.instances.at(-1)!;
+    const button = root.querySelector('button');
+    expect(button).not.toBeNull();
+    for (const [stage, phase, code] of [
+      ['worker_create', 'sandbox', 'sandbox_start_failed'], ['evaluate', 'evaluate', 'evaluation_failed'],
+      ['timeout', 'sandbox', 'render_timeout'], ['quarantine', 'sandbox', 'sandbox_quarantined'],
+    ]) {
+      sandbox.callbacks.onFailure(new Error('private fragment'), stage);
+      expect(root.querySelector('button')).toBe(button);
+      expect(events).toContainEqual(expect.objectContaining({ phase, code, stage }));
+    }
+    expect(JSON.stringify(events)).not.toContain('private fragment');
+  });
+
   it('locates failed text props and scoped declarations without hiding neighbors or leaking source', async () => {
     const { view, events, root } = start();
     const source = `<column>
@@ -168,7 +224,8 @@ describe('structured diagnostics through the actual compiler and Worker', () => 
     const onError = vi.fn(); const { view, events } = start({ onError });
     view.update({ messageId: 'm', text: '<text>Working</text>' }); await flush();
     harness.instances.at(-1)!.callbacks.onFailure(new Error('https://private.test/?token=secret'), 'event', { sourceVersion: 1, streaming: false });
-    expect(events).toContainEqual(expect.objectContaining({ code: 'sandbox-error', stage: 'event', sourceVersion: 1 }));
+    expect(events).toContainEqual(expect.objectContaining({ phase: 'evaluate', code: 'event_failed', stage: 'event', sourceVersion: 1 }));
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'sandbox-error' }));
     expect(events).toContainEqual(expect.objectContaining({ code: 'render_recovery', action: 'retained' }));
     expect(JSON.stringify(events)).not.toMatch(/private|token|secret/);
     expect(onError).toHaveBeenCalled();

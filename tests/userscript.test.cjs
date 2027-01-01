@@ -239,7 +239,11 @@ function connectWorker(p) {
     Object.assign(e, { source: frame.contentWindow, data: { ...data, __dilFrame: true, protocolVersion: 1 } });
     p.w.dispatchEvent(e);
   };
-  const worker = createWorkerHarness(send);
+  // postMessage delivers on a different event loop. DOM painting should not
+  // run inside the VM's execution budget for a model-generated callback.
+  const worker = createWorkerHarness(data => queueMicrotask(() => {
+    if (frame.isConnected) send(data);
+  }));
   const transport = {
     postMessage(message) {
       if (message.kind === 'createRunner') worker.createRunner(message.runnerId, message);
@@ -287,7 +291,7 @@ test('a signed reply preserves state while streaming and fills a follow-up witho
   assert.ok(!p.get().includes(begin));
 });
 
-test('a blocked sandbox restores the original code and never runs raw AppBlock HTML', async t => {
+test('a blocked sandbox leaves source access manual and never runs raw AppBlock HTML', async t => {
   const p = page(t, 'https://claude.ai/chat/fallback');
   const block = addCode(p, '{@body const [n,setN] = DIL.useState(1)}<text>{n}</text>');
   await until(() => sdk(p)?.querySelector('iframe'));
@@ -295,8 +299,10 @@ test('a blocked sandbox restores the original code and never runs raw AppBlock H
   const event = new p.w.Event('message');
   Object.assign(event, { source: frame.contentWindow, data: { __dilFrame: true, kind: 'failure', stage: 'worker_create' } });
   p.w.dispatchEvent(event);
+  assert.equal(block.pre.style.display, 'none');
+  assert.equal(panel(p).querySelector('.error').textContent, '交互环境启动失败');
+  panel(p).querySelector('button').click();
   assert.equal(block.pre.style.display, '');
-  assert.equal(panel(p).querySelector('.error').textContent, '交互环境不可用');
   assert.ok(block.code.textContent.includes('DIL.useState'));
   block.outer.remove();
   addCode(p, '<AppBlock title="test" app_block_id="block"><script>window.bad=true</script></AppBlock>');
@@ -545,4 +551,83 @@ test('diagnostic positions include the signature line, preserve working siblings
   block.code.textContent = '// @intelligent-ui\n<card><title text="恢复"/></card>';
   await until(() => root(p).textContent.includes('恢复'));
   assert.equal(error(), '');
+});
+
+test('the active reply stays live through pauses and finalizes on a site status change alone', async t => {
+  const p = page(t, 'https://claude.ai/chat/long');
+  const block = addCode(p, '<column><title>火星基地</title><text>半句');
+  block.outer.dataset.isStreaming = 'true';
+  await until(() => root(p)?.textContent.includes('火星基地'));
+  const original = root(p);
+  await wait(1700);
+  assert.equal(original.getAttribute('aria-busy'), 'true');
+  assert.equal(panel(p).querySelector('.error').textContent, '');
+  block.code.textContent += '完成</text></column>';
+  await until(() => original.textContent.includes('半句完成'));
+  block.outer.dataset.isStreaming = 'false';
+  await until(() => original.getAttribute('aria-busy') === 'false', 600);
+  assert.equal(root(p), original);
+  assert.equal(panel(p).querySelector('.error').textContent, '');
+});
+
+test('a stop button defers completion and a failed memo preserves later controls and the source choice', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/mars');
+  const stop = p.doc.createElement('button');
+  stop.setAttribute('aria-label', '停止生成');
+  p.doc.body.append(stop);
+  const header = `// @intelligent-ui
+<column>
+<title>能源调度</title>
+{/* 状态声明 */}
+{@body const [cap,setCap] = DIL.useState(1200)}
+{@body const sim = DIL.useMemo(() => {
+  for (let h = 0; h < 48; h++) { const effStorageCap = cap }
+  return {effStorageCap}
+}, [cap])}`;
+  const block = addCode(p, header);
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  await until(() => root(p).textContent.includes('能源调度'));
+  const problem = () => panel(p).querySelector('.error').textContent;
+  block.code.textContent += `
+<text>{sim.effStorageCap}</text>
+<slider min={200} max={5000} value={cap} onChange={setCap} label="容量"/>
+</column>`;
+  await until(() => root(p).querySelector('input'));
+  const slider = root(p).querySelector('input');
+  assert.equal(slider.value, '1200');
+  await wait(1600);
+  assert.equal(root(p).getAttribute('aria-busy'), 'true');
+  assert.equal(problem(), '');
+  stop.remove();
+  await until(() => problem().includes('计算失败'), 600);
+  assert.match(problem(), /第 6 行，第 1 列/);
+  assert.equal(block.pre.style.display, 'none');
+  slider.value = '1500';
+  slider.dispatchEvent(new p.w.Event('input', { bubbles: true }));
+  await wait(25);
+  panel(p).querySelector('button').click();
+  assert.equal(block.pre.style.display, '');
+  block.code.textContent = block.code.textContent.replace('return {effStorageCap}', 'return {effStorageCap:cap}');
+  block.outer.dataset.messageStatus = 'finished';
+  await until(() => problem() === '' && root(p).querySelector('.dil-text')?.textContent === '1500');
+  assert.equal(block.pre.style.display, '');
+  panel(p).querySelector('button').click();
+  assert.equal(root(p).querySelector('input'), slider);
+  assert.equal(slider.value, '1500');
+});
+
+test('a memo warning clears on successful interaction without replacing the source', async t => {
+  const p = page(t, 'https://chatgpt.com/c/repair');
+  const block = addCode(p, `{@body const [enabled,setEnabled] = DIL.useState(false)}
+{@body const data = DIL.useMemo(() => enabled ? 42 : unknown.x, [enabled])}
+<text>{data}</text><button onClick={()=>setEnabled(true)}>恢复</button>`);
+  block.outer.dataset.streaming = 'false';
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  const problem = () => panel(p).querySelector('.error').textContent;
+  await until(() => problem().includes('计算失败'));
+  root(p).querySelector('button').click();
+  await until(() => root(p).textContent.includes('42') && problem() === '');
+  assert.equal(block.pre.style.display, 'none');
 });

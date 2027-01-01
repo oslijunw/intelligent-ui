@@ -131,6 +131,21 @@ function blocks(site, markers) {
 const problems = {
   invalid_expression: '表达式语法错误',
   expression_failed: '表达式计算失败',
+  memo_failed: '计算失败，部分结果不可用',
+  attribute_failed: '组件属性计算失败',
+  evaluation_failed: '界面计算失败',
+  event_failed: '操作执行失败',
+  timeline_frame_failed: '动画计算失败，已暂停',
+  render_timeout: '交互脚本执行超时',
+  sandbox_quarantined: '交互脚本多次超时，已停止',
+  sandbox_start_failed: '交互环境启动失败',
+  'sandbox-unavailable': '交互环境启动失败',
+  'sandbox-error': '交互环境异常',
+  worker_command_failed: '交互指令执行失败',
+  'compile-error': '界面编译失败',
+  'render-error': '界面计算失败',
+  'unsupported-tag': '不支持该组件',
+  'host-component-unavailable': '组件不可用',
   invalid_statement: '声明语法错误，已跳过',
   unsupported_statement_scope: '此处不支持该语句，已跳过',
   scoped_hook: '请将 Hook 声明移到条件或循环外',
@@ -141,14 +156,29 @@ const problems = {
 function createView(node, sdk, id, followUp) {
   const box = replacement(node, 'render');
   const { content, error } = box;
-  let view, timer, text, failed = false, version = 0;
-  function fail(reason) {
-    failed = true;
-    error.textContent = reason;
-    box.show(true);
+  let view, timer, text, signal, running, version = 0;
+  let syntax = '', calculation = '', runtime = '';
+  function diagnostic(event) {
+    if (event.sourceVersion !== version || event.level === 'debug') return;
+    const here = event.location ? `第 ${event.location.line} 行，第 ${event.location.column} 列 · ` : '';
+    const message = problems[event.code];
+    if (event.code === 'evaluation_recovered') calculation = '';
+    else if (event.code === 'render_recovered') runtime = '';
+    else if (event.phase === 'compile' && !event.streaming) {
+      if (message) syntax ||= here + message;
+      else if (/^(?:invalid_|unclosed_|unterminated_|malformed_|mismatched_)/.test(event.code)) {
+        syntax ||= here + '界面代码不完整';
+      }
+    } else if (event.code === 'memo_failed' || event.code === 'attribute_failed' || event.code === 'expression_failed') {
+      calculation ||= here + message;
+    } else if (message) runtime = here + message;
+    else return;
+    // Only the user's source toggle changes visibility, including on failure.
+    error.textContent = runtime || syntax || calculation;
   }
   function display(streaming) {
     if (!node.isConnected) return;
+    running = streaming;
     try {
       if (!view) view = sdk().mount(content, {
         mode: 'rich', renderStrategy: 'progressive', appBlocks: false,
@@ -159,38 +189,33 @@ function createView(node, sdk, id, followUp) {
           if (!node.isConnected || action.signal.aborted || action.type !== 'continue_conversation') return;
           error.textContent = followUp(action) ? '' : '无法填入对话';
         },
-        onError(event) {
-          if (event.code.startsWith('sandbox-')) fail('交互环境不可用');
-          else if (['compile-error', 'render-error', 'unsupported-tag', 'host-component-unavailable'].includes(event.code)) fail('渲染失败');
-        },
-        onDiagnostic(event) {
-          if (event.streaming || event.sourceVersion !== version || failed) return;
-          const here = event.location ? `第 ${event.location.line} 行，第 ${event.location.column} 列 · ` : '';
-          const message = problems[event.code];
-          // Report the first local error without obscuring working siblings.
-          if (message) {
-            if (!error.textContent) error.textContent = here + message;
-          } else if (event.phase === 'compile' && /^(?:invalid_|unclosed_|unterminated_|malformed_)/.test(event.code)) {
-            fail(here + '界面代码不完整');
-          }
-        },
+        onDiagnostic: diagnostic,
       });
       view.update({ messageId: id, text, streaming });
-    } catch { fail('渲染失败'); }
+    } catch { error.textContent = '渲染失败'; }
   }
   return {
     ...box,
-    update(source) {
-      if (source === text) return;
+    update(source, status) {
+      const changed = source !== text;
+      // A stop button for a new question must not restart an old timeline.
+      if (!changed && (status === signal || !running)) return;
       clearTimeout(timer);
-      if (failed) { failed = false; box.show(false); }
-      error.textContent = '';
-      text = source;
-      version++;
-      display(true);
-      // Websites do not consistently expose an end-of-stream event. Revisions
-      // arriving after a pause reuse this mount and its named state.
-      timer = setTimeout(() => display(false), 550);
+      const stopped = signal === true && status === undefined;
+      signal = status;
+      if (changed) {
+        syntax = calculation = runtime = error.textContent = '';
+        text = source;
+        version++;
+      }
+      if (status === false || stopped) {
+        if (changed || running) display(false);
+      } else {
+        if (changed || !running) display(true);
+        // Without an explicit signal, settle after a quiet interval. Later
+        // revisions continue on the same mount, including its named state.
+        if (status === undefined) timer = setTimeout(() => display(false), 1500);
+      }
     },
     destroy() { clearTimeout(timer); view?.destroy(); box.destroy(); },
   };
@@ -213,9 +238,10 @@ export function renderer(site, sdk, followUp) {
       const question = node.textContent.split(BEGIN)[0].trimEnd();
       if (item.content.textContent !== question) item.content.textContent = question;
     }
+    const last = [...code.keys()].at(-1);
     for (const [node, text] of code) {
       if (!mounted.has(node)) mounted.set(node, createView(node, sdk, 'iui-' + (++next), followUp));
-      mounted.get(node).update(text);
+      mounted.get(node).update(text, site.streaming(node, node === last));
     }
   }
   function destroy() {

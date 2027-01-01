@@ -22,6 +22,36 @@ const markdown = '\n\n**Markdown**\n\n';
 const second = '<card key="b"><button onClick={()=>setN(n+1)}>next</button><text>{n}</text></card>';
 
 describe('message-local incremental compilation and conservative execution reuse', () => {
+  it('does not cache a failed dependency or move the following hooks to a different slot', async () => {
+    const cached = createMessageCompiler(), worker = harness.createWorkerHarness();
+    const input = `{@body const [mode,setMode] = DIL.useState(0)}
+{@body const sample = DIL.useMemo(()=> 7, [mode === 1 ? missing.dependency : mode])}
+{@body const ref = DIL.useRef(10)}
+<button onClick={()=>{ref.current++;setMode(mode+1)}}>继续</button>
+<title>{sample}</title><caption>{ref.current}</caption>`;
+    worker.createRunner('dependencies', payload(cached.compile(input)));
+    for (const [result, count] of [['—', '11'], ['7','12']]) {
+      worker.trigger(harness.nodes(worker.latest.tree, 'button')[0].p.onClick.__dilFn, []);
+      await worker.flush();
+      expect(harness.text(harness.nodes(worker.latest.tree, 'title')[0])).toBe(result);
+      expect(harness.text(harness.nodes(worker.latest.tree, 'caption')[0])).toBe(count);
+    }
+    worker.setCompiledDil(payload(cached.compile(input.replace('()=> 7', '()=> 8'))));
+    expect(harness.text(harness.nodes(worker.latest.tree, 'title')[0])).toBe('8');
+    expect(worker.messages.filter((m: any) => m.kind === 'failure')).toEqual([]);
+  });
+
+  it('never exposes an unfinished multiline memo factory as prose', () => {
+    const cached = createMessageCompiler();
+    const prefix = '<column><title>前置</title>\n{@body const calc = DIL.useMemo(() => {\n  const privateInput = 17\n';
+    const interim = cached.compile(prefix, {streaming:true, preserveMarkdown:true});
+    expect(interim.fallbackMarkdown).not.toContain('privateInput');
+    expect(Object.values(interim.constants).join('')).not.toContain('privateInput');
+    const worker = harness.createWorkerHarness();
+    worker.createRunner('factory', payload(cached.compile(prefix + 'return privateInput\n}, [])}<text>{calc}</text></column>')));
+    expect(harness.text(worker.latest.tree)).toBe('前置17');
+  });
+
   it.each([
     first + markdown + second,
     '<column><card>{@body const [n,setN]=DIL.useState(7)}<slider value={n} onChange={setN}/><title text={n}/></card></column>',

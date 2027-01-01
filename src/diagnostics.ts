@@ -41,14 +41,22 @@ const COMPILE_CODES = new Set([
   'unterminated_code_fence', 'unterminated_tag', 'unterminated_braced_value', 'unclosed_block',
   'mismatched_tag', 'malformed_terminator', 'empty_app_directive', 'unknown_block', 'malformed_each',
   'mismatched_block_close', 'unclosed_tag', 'malformed_attribute', 'unterminated_string',
-  'unterminated_math', 'invalid_each_binding',
+  'unterminated_math', 'unterminated_comment', 'invalid_each_binding',
   'missing_attribute_brace',
   'invalid_attribute_element',
   'scoped_hook', 'unsupported_statement_scope', 'invalid_text_attribute',
 ]);
 const ACTIONS = new Set(['declared', 'dropped', 'replaced', 'fallback', 'deferred', 'recovered_parse']);
-const BOUNDARIES = new Set(['expression', 'element', 'statement', 'condition', 'iteration']);
-const FAILURE_STAGES = new Set(['evaluate', 'event', 'command', 'worker_create', 'timeout', 'quarantine']);
+const BOUNDARIES = new Set(['expression', 'element', 'statement', 'condition', 'iteration', 'memo', 'attribute']);
+const FAILURE_STAGES = new Map<string, [DiagnosticPhase, string]>([
+  ['evaluate', ['evaluate', 'evaluation_failed']],
+  ['event', ['evaluate', 'event_failed']],
+  ['timelineFrame', ['evaluate', 'timeline_frame_failed']],
+  ['command', ['sandbox', 'worker_command_failed']],
+  ['worker_create', ['sandbox', 'sandbox_start_failed']],
+  ['timeout', ['sandbox', 'render_timeout']],
+  ['quarantine', ['sandbox', 'sandbox_quarantined']],
+]);
 const MAX_KEYS = 128;
 const MAX_DELIVERIES = 256;
 const MAX_COUNT = Number.MAX_SAFE_INTEGER;
@@ -131,9 +139,17 @@ export class DiagnosticReporter {
     if (entry?.dir === 'frame:diag' && entry.kind === 'evaluate:fallback') {
       const detail = entry.detail;
       if (!detail || !positive(detail.sourceVersion) || typeof detail.streaming !== 'boolean') return;
-      this.emit({ phase: 'evaluate', level: 'warn', code: 'expression_failed', action: 'fallback',
-        stage: BOUNDARIES.has(detail.boundary) ? detail.boundary : 'expression',
+      const stage = BOUNDARIES.has(detail.boundary) ? detail.boundary : 'expression';
+      const code = stage === 'memo' ? 'memo_failed' : stage === 'attribute' ? 'attribute_failed' : 'expression_failed';
+      this.emit({ phase: 'evaluate', level: 'warn', code, action: 'fallback', stage,
         location: detail.location, count: detail.count }, { ...context, sourceVersion: detail.sourceVersion, streaming: detail.streaming });
+      return;
+    }
+    if (entry?.dir === 'frame:diag' && entry.kind === 'evaluate:recovered') {
+      const detail = entry.detail;
+      if (!detail || !positive(detail.sourceVersion) || typeof detail.streaming !== 'boolean') return;
+      this.emit({ phase: 'evaluate', level: 'info', code: 'evaluation_recovered', action: 'recovered' },
+        { ...context, sourceVersion: detail.sourceVersion, streaming: detail.streaming });
       return;
     }
     if (entry?.dir === 'frame:diag' && entry.kind === 'evaluate:limited') {
@@ -165,13 +181,18 @@ export class DiagnosticReporter {
   }
 
   error(code: string, context: DiagnosticContext, stage?: string) {
+    const failure = code === 'sandbox-error' && stage && FAILURE_STAGES.get(stage);
+    if (failure) {
+      this.emit({ phase: failure[0], level: 'error', code: failure[1], action: 'reported', stage }, context);
+      return;
+    }
     const codes: Record<string, DiagnosticPhase> = {
       'compile-error': 'compile', 'render-error': 'evaluate', 'sandbox-error': 'sandbox', 'sandbox-unavailable': 'sandbox',
       'asset-error': 'resource', 'app-error': 'render', 'app-unavailable': 'render', 'appblock-error': 'render',
       'motion-error': 'render', 'markdown-render-error': 'render', 'unsupported-tag': 'render',
       'host-component-unavailable': 'render', 'invalid-action-url': 'render', 'action-failed': 'render',
     };
-    this.emit({ phase: codes[code] ?? 'render', level: 'error', code: Object.hasOwn(codes, code) ? code : 'runtime_error', action: 'reported',
-      ...(FAILURE_STAGES.has(stage ?? '') ? { stage } : {}) }, context);
+    this.emit({ phase: codes[code] ?? 'render', level: 'error', code: Object.hasOwn(codes, code) ? code : 'runtime_error',
+      action: 'reported' }, context);
   }
 }

@@ -67,8 +67,14 @@ function rewriteStatement(code, site = 'undefined') {
   const pd = PLAIN_DECL.exec(src);
   if (pd) {
     const rhs = src.slice(pd[0].length).trim();
-    if (!rhs || /^DIL\./.test(rhs)) return src; // hooks must run unguarded, in order
+    if (!rhs) return src;
     if (topLevelIndex(rhs, ',') >= 0 || topLevelIndex(rhs, ';') >= 0) return src; // multi-declarator
+    // Guard the entire call, including dependencies. Catching inside the
+    // factory would incorrectly cache the fallback as a successful value.
+    if (/^DIL\s*\.\s*useMemo\s*\(/.test(rhs)) {
+      return `${pd[1]} ${pd[2]} = __dil.compute(()=>(${rhs}),${site})`;
+    }
+    if (/^DIL\./.test(rhs)) return src;
     return `${pd[1]} ${pd[2]} = __dilSafe(()=>(${rhs}),undefined,${site})`;
   }
   // Declarations must stay at function scope; a bare expression statement

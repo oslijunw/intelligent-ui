@@ -9,6 +9,46 @@ import { calculator, scenarios } from './fixtures';
 const payload = (result: ReturnType<typeof compileSource>) => ({ compiledDil: result.code, constants: result.constants, appData: result.appData });
 
 describe('DIL compiler and actual sandbox runtime', () => {
+  it.each([false, true])('skips JSX comments without touching code or evaluating hidden markup (host=%s)', preserveMarkdown => {
+    const input = `<column>{/* <button>隐藏</button> {@body const secret=2} */}
+<title>火星基地</title>
+<text>左{/* 内部注释 */}右</text>
+<code>{/* 保留源码 */}</code>
+<text>{typeof secret}</text></column>`;
+    const worker = harness.createWorkerHarness();
+    const stable = compileSource(input, { preserveMarkdown });
+    expect(stable.diagnostics).toEqual([]);
+    worker.createRunner('comments', payload(stable));
+    expect(harness.text(worker.latest.tree)).toBe('火星基地左右{/* 保留源码 */}undefined');
+    const unfinished = compileSource('<column><title>起点</title>{/* <button>隐藏</button>', { streaming: true, preserveMarkdown });
+    worker.setCompiledDil(payload(unfinished));
+    expect(harness.text(worker.latest.tree)).toBe('起点');
+    expect(unfinished.diagnostics).toContainEqual(expect.objectContaining({code:'unterminated_comment'}));
+  });
+
+  it('uses row-local SVG coordinates, repeats sparse arrays and keeps SVG text in its namespace', () => {
+    const source = `<column>
+    {@body const buildings = [{x:1},{x:22}]}
+    <svg viewBox="0 0 100 100">
+      {/* 线路 */}
+      {#each buildings as b}
+        {@body const x = b.x + 1}
+        <line x1={x} x2={x+10}/>
+        {#if x > 1}{@body const dots = 3}
+          {#each Array(dots) as _, i}<g>{@body const xp = x+i}<circle cx={xp} cy={4} r={1}/></g>{/each}
+        {/if}
+        <text x={x} y={20}>{x}</text>
+      {/each}
+    </svg><text>{typeof xp}</text></column>`;
+    const result = compileSource(source), worker = harness.createWorkerHarness();
+    worker.createRunner('svg-scopes', payload(result));
+    expect(result.diagnostics).toEqual([]);
+    expect(harness.nodes(worker.latest.tree, 'line').map((n: any) => n.p.x1)).toEqual([2,23]);
+    expect(harness.nodes(worker.latest.tree, 'circle').map((n: any) => n.p.cx)).toEqual([2,3,4,23,24,25]);
+    expect(harness.nodes(worker.latest.tree, 'svg-text').map(harness.text)).toEqual(['2','23']);
+    expect(harness.text(harness.nodes(worker.latest.tree, 'text')[0])).toBe('undefined');
+  });
+
   it.each([false, true])('collects layout declarations before implicit state repair (host=%s)', preserveMarkdown => {
     const source = `{@body const base = 1000000}
 <Column>

@@ -18,6 +18,10 @@ const { rewriteStatement } = require('./statements');
 const { parseExpressionAt } = require('acorn');
 const { dependenciesOf } = require('./dependencies');
 
+// A bad decoration can be omitted. Keep the element guard for data, geometry,
+// event handlers and control values where inventing a default changes meaning.
+const OPTIONAL_PROPS = new Set(['label', 'title', 'color', 'background', 'opacity', 'fill', 'stroke', 'className']);
+
 function validEachBinding(binding) {
   const source = `(${binding}) => null`;
   try {
@@ -115,7 +119,7 @@ function createGenerator(site = () => 'undefined', options = {}) {
         // undefined remains empty. Wait until streaming finishes before recovery.
         const fallback = options.streaming ? 'null' : constant(node.source ?? `{${node.code}}`);
         if (node.recoveryText !== undefined) return fallback;
-        return `__dilSafe(()=>(${expr(node.code, node.pos, 'null')}),${fallback},${site(node.pos, 'expression')})`;
+        return `__dil.text(()=>(${expr(node.code, node.pos, 'null')}),${fallback},${site(node.pos, 'expression')})`;
       }
       case 'if':
         return genIf(node);
@@ -128,7 +132,7 @@ function createGenerator(site = () => 'undefined', options = {}) {
           return 'null';
         }
         const item = node.item;
-        return `__dilSafe(()=>((${list}).map((${item})=>__dilSafe(()=>(${body}),null,${site(node.pos, 'iteration')}))),null,${site(node.pos, 'iteration')})`;
+        return `__dilSafe(()=>(__dil.rows((${list})).map((${item})=>__dilSafe(()=>(${body}),null,${site(node.pos, 'iteration')}))),null,${site(node.pos, 'iteration')})`;
       }
       case 'element':
         if (!node.closed && !node.children.length) return '';
@@ -187,9 +191,12 @@ function createGenerator(site = () => 'undefined', options = {}) {
       case 'raw':
         return `${key}:${expr(attr.value, attr.pos)}`;
       default: {
-        const value = expr(attr.value.trim() || 'undefined', attr.pos);
+        const value = expr(attr.value.trim() || 'undefined', attr.pos, 'undefined', 'attribute');
         // shim props are evaluated eagerly inside the shim, so guard them like the artifact
         if (kind === 'shim') return `${key}:__dilSafe(()=>(${value}),void 0,${site(attr.pos, 'expression')})`;
+        if (OPTIONAL_PROPS.has(attr.name) && isDynamic(attr)) {
+          return `${key}:__dilSafe(()=>(${value}),void 0,${site(attr.pos, 'attribute')})`;
+        }
         return `${key}:${hoistable(value) ? constant(JSON.parse(value)) : value}`;
       }
     }

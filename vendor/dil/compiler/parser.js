@@ -193,6 +193,25 @@ function parseNodes(ctx, closeTag) {
       }
     }
 
+    // JSX comments are markup boundaries, not {/each} terminators. Never
+    // evaluate the contents of an unfinished comment as the stream grows.
+    if (c === '{' && /^\{\s*\/\*/.test(src.slice(ctx.i))) {
+      const pos = ctx.i;
+      const stop = src.indexOf('*/', src.indexOf('/*', pos) + 2);
+      const close = stop < 0 ? null : /^\s*\}/.exec(src.slice(stop + 2));
+      if (close || stop < 0 || !src.slice(stop + 2).trim()) {
+        flushText(pos);
+        ctx.i = close ? stop + 2 + close[0].length : src.length;
+        if (!close) ctx.diag.add('unterminated_comment', pos, { action: 'deferred' });
+        // Keep separate Markdown runs from copying the original comment back.
+        const prev = nodes[nodes.length - 1];
+        if (!closeTag || (prev && (prev.type === 'text' && prev.value.trim() || prev.literalCode || prev.literalMath))) {
+          nodes.push({ type: 'comment', pos, end: ctx.i });
+        }
+        continue;
+      }
+    }
+
     if (c === '{' && (next === ':' || next === '/')) {
       flushText(ctx.i);
       const term = readTerminator(ctx);
@@ -302,6 +321,14 @@ function readAppDirective(ctx) {
   const { src } = ctx;
   const pos = ctx.i;
   let braced = readBalanced(src, pos);
+  // A partial multiline memo must not be reinterpreted as visible Markdown
+  // or as separate directives while the factory body is still arriving.
+  if (!braced.ok && /^\{@body\s+(?:const|let|var)\s+[\w$]+\s*=\s*DIL\.useMemo\s*\(/.test(src.slice(pos))
+      && !runsIntoNextDirective(braced.inner)) {
+    ctx.diag.add('unterminated_braced_value', pos, { directive: 'body', action: 'deferred' });
+    ctx.i = src.length;
+    return null;
+  }
   if (!braced.ok || runsIntoNextDirective(braced.inner)) {
     // Unterminated. If the model just dropped the closing `}` (`{@body const T = {a:{…}}`
     // then a newline), the balanced scan swallows the rest of the document. A directive

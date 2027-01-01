@@ -162,7 +162,29 @@ export function adapter() {
     }
     return false;
   }
-  return { known: Boolean(site), user, answer, composer, isSend, conversation: () => route(site) };
+  // Prefer per-reply indicators. The global stop button applies only to the
+  // latest reply, so reading an old conversation never holds its clocks open.
+  function streaming(node, latestBlock) {
+    const signal = node.closest('[data-is-streaming],[data-streaming],[data-message-status],.result-streaming');
+    if (signal) {
+      const state = signal.dataset.isStreaming ?? signal.dataset.streaming ?? signal.dataset.messageStatus;
+      if (signal.classList.contains('result-streaming') || /^(true|1|streaming|generating|in_progress)$/i.test(state)) return true;
+      if (/^(false|0|done|complete|completed|finished|stopped)$/i.test(state)) return false;
+    }
+    const reply = node.closest(answer);
+    const busy = reply?.closest('[aria-busy]')?.getAttribute('aria-busy');
+    if (busy === 'true' || busy === 'false') return busy === 'true';
+    if (!latestBlock) return;
+    const last = [...document.querySelectorAll(answer)].at(-1);
+    if (last && !last.contains(node) && !reply?.contains(last)) return;
+    const stop = document.querySelector('[data-testid="stop-button"],[data-testid="stop-generation"],'
+      + '[data-testid="chat_input_stop_button"],.send-button-container.stop,button.stop-button,'
+      + '[aria-label^="Stop generating" i],[aria-label^="Stop response" i],[aria-label="Stop streaming" i],'
+      + '[aria-label^="停止生成"],[aria-label^="停止回答"],[aria-label^="停止输出"]');
+    if (stop && !stop.closest('[hidden],[aria-hidden="true"],[data-iui],nav,aside')
+        && getComputedStyle(stop).display !== 'none' && getComputedStyle(stop).visibility !== 'hidden') return true;
+  }
+  return { known: Boolean(site), user, answer, composer, isSend, streaming, conversation: () => route(site) };
 }
 
 export function readEditor(node) {

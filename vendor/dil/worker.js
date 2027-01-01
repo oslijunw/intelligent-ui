@@ -51,13 +51,14 @@
     var diagnosticMessages = 0;
     var diagnosticLimited = false;
     var diagnosticOverflow = 0;
+    var evaluationFailed = false;
     var hooks = null;
 
     // Fixed, bounded records only. Never serialize an exception, expression or state.
     function reportEvaluation(site) {
       evaluationFailures++;
       if (!diagnosticContext.enabled) return;
-      var boundary = site && ['expression', 'element', 'statement', 'condition', 'iteration'].includes(site.boundary) ? site.boundary : 'expression';
+      var boundary = site && ['expression', 'element', 'statement', 'condition', 'iteration', 'memo', 'attribute'].includes(site.boundary) ? site.boundary : 'expression';
       var location = site && Number.isSafeInteger(site.line) && site.line > 0 && Number.isSafeInteger(site.column) && site.column > 0
         ? { line: site.line, column: site.column } : undefined;
       var key = JSON.stringify([boundary, location]);
@@ -77,6 +78,7 @@
       if (JSON.stringify(nextContext) !== JSON.stringify(diagnosticContext)) {
         flushEvaluation(true);
         diagnosticCounts.clear(); diagnosticSent.clear(); diagnosticMessages = 0; diagnosticLimited = false; diagnosticOverflow = 0;
+        evaluationFailed = false;
       }
       diagnosticContext = nextContext;
     }
@@ -178,10 +180,10 @@
       var index = hooks.index++;
       var key = 'm:' + index;
       var prev = stateSlots.get(key);
-      var same = prev && Array.isArray(deps) && Array.isArray(prev.deps) && deps.length === prev.deps.length && deps.every(function (d, i) { return Object.is(d, prev.deps[i]); });
+      var same = prev && prev.program === programCompilations && Array.isArray(deps) && Array.isArray(prev.deps) && deps.length === prev.deps.length && deps.every(function (d, i) { return Object.is(d, prev.deps[i]); });
       if (same) return prev.value;
       var value = factory();
-      stateSlots.set(key, { deps: deps, value: value });
+      stateSlots.set(key, { deps: deps, value: value, program: programCompilations });
       return value;
     }
 
@@ -244,7 +246,42 @@
     var __dil = {
       Fragment: FRAGMENT,
       jsx: DIL.jsx,
+      compute: function (evaluate, site) {
+        var slot = hooks.index;
+        try { return evaluate(); }
+        catch (err) {
+          var key = 'm:' + slot;
+          // A bad animation frame must still roll back to the last good time.
+          if (renderingFrame && stateSlots.has(key)) throw err;
+          // A dependency may have thrown before useMemo reserved its slot.
+          // Do not reuse an old result or shift the hooks that follow.
+          hooks.index = slot + 1;
+          stateSlots.delete(key);
+          hooks.memoFailed = true;
+          reportEvaluation({ boundary: 'memo', line: site && site.line, column: site && site.column });
+          return undefined;
+        }
+      },
+      text: function (evaluate, fallback, site) {
+        try {
+          var value = evaluate();
+          if (hooks.memoFailed && (value === undefined || (typeof value === 'number' && !Number.isFinite(value)))) return '—';
+          return value;
+        } catch (_) {
+          reportEvaluation(site);
+          return hooks.memoFailed ? '—' : fallback;
+        }
+      },
+      rows: function (list) {
+        // Array(count) is a common SVG repeater. Native map skips its holes.
+        if (Array.isArray(list) && list.length && !(0 in list)) {
+          if (list.length > 6000) throw new RangeError('Too many repeated elements');
+          return Array.from(list);
+        }
+        return list;
+      },
       memo: function (key, readDependencies, evaluate, setterDependencies) {
+        if (hooks.memoFailed) return evaluate();
         var deps;
         try { deps = readDependencies(); } catch (_) { return evaluate(); }
         // Mutable objects, getters, and unknown function closures cannot be
@@ -338,7 +375,8 @@
 
     function renderPass() {
       if (!program) return null;
-      hooks = { index: 0, constants: constants, appData: appData, fixedNow: 0 };
+      var previousHandlers = fnTable, previousSeq = fnSeq;
+      hooks = { index: 0, constants: constants, appData: appData, fixedNow: 0, memoFailed: false };
       root = null;
       pendingEffects = [];
       fnTable = new Map();
@@ -357,10 +395,23 @@
         var nextFactory = new NativeFunction('DIL', '__dil', 'GenUI', '__dilReport', '"use strict";\n' + program);
         programFactory = nextFactory; factorySource = program; programCompilations++;
       }
-      var tree;
+      var tree, failuresBefore = evaluationFailures;
       try {
         programFactory(DIL, __dil, GenUI, reportEvaluation);
         tree = serialize(root, 0);
+        if (diagnosticContext.enabled) {
+          if (evaluationFailed && failuresBefore === evaluationFailures && diagnosticMessages < 128) {
+            diagnosticMessages++;
+            emitDiagnostic('evaluate', 'recovered', { sourceVersion: diagnosticContext.sourceVersion, streaming: diagnosticContext.streaming });
+            diagnosticCounts.clear(); diagnosticSent.clear();
+          }
+          evaluationFailed = failuresBefore !== evaluationFailures;
+        }
+      } catch (err) {
+        // The last painted controls still refer to the previous handler IDs.
+        fnTable = previousHandlers;
+        fnSeq = previousSeq;
+        throw err;
       } finally { flushEvaluation(); }
 
       if (pendingEffects.length) {
