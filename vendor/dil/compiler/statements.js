@@ -14,9 +14,31 @@
  * value degrades to `undefined` instead of killing the render.
  */
 const { readBalanced, topLevelIndex } = require('./scanner');
+const { parse } = require('acorn');
 
 const USE_STATE_DECL = /^(const|let|var)\s+\[\s*([A-Za-z_$][\w$]*)\s*(?:,\s*[A-Za-z_$][\w$]*\s*)?\]\s*=\s*DIL\.useState\s*\(/;
 const PLAIN_DECL = /^(const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*/;
+
+// Previously ignored directives inside layout nodes must not turn arbitrary
+// statements (return, assignments, etc.) into document-level operations.
+function declarationIssue(code, local) {
+  let body;
+  try { body = parse(code, { ecmaVersion: 2022 }).body; }
+  catch { return 'invalid_statement'; }
+  if (body.length !== 1 || !['VariableDeclaration', 'FunctionDeclaration'].includes(body[0].type)) {
+    return 'unsupported_statement_scope';
+  }
+  // Conditional and repeated hooks have no stable state slot. Detect actual
+  // references in the syntax tree, not the same words inside a string/comment.
+  if (local && hasHook(body[0])) return 'scoped_hook';
+}
+
+function hasHook(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'MemberExpression' && node.object.name === 'DIL'
+      && /^use[A-Z]/.test(node.computed ? node.property.value : node.property.name)) return true;
+  return Object.values(node).some(hasHook);
+}
 
 /** One `{@body}` may hold several statements; split at top-level `;`. */
 function splitStatements(code) {
@@ -60,4 +82,4 @@ function stateKeysOf(statements) {
   return statements.map((s) => USE_STATE_DECL.exec(s)).filter(Boolean).map((m) => m[2]);
 }
 
-module.exports = { splitStatements, rewriteStatement, stateKeysOf };
+module.exports = { splitStatements, rewriteStatement, stateKeysOf, declarationIssue };

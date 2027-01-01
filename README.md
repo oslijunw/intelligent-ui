@@ -8,7 +8,7 @@ Intelligent UI is a browser SDK for chat apps. The model writes Markdown and int
 
 [Download v0.2.2 with examples](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.2/intelligent-ui-0.2.2.zip) · [Release notes](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.2) · TypeScript · ES Modules · [License](LICENSE)
 
-[Quick start](#quick-start) · [Timeline](#timeline) · [Physics labs](#physics) · [Streaming](#stream) · [Examples](#gallery) · [Components](#components) · [Integration notes](#integration)
+[Tampermonkey](#userscript) · [Quick start](#quick-start) · [Timeline](#timeline) · [Physics labs](#physics) · [Streaming](#stream) · [Examples](#gallery) · [Components](#components) · [Integration notes](#integration)
 
 <table>
   <tr>
@@ -36,6 +36,25 @@ A user asks what a group trip will cost. What happens when the group grows from 
 | Markdown | Read a table of estimated costs. | Render the text and tables. |
 | Generated HTML + JS | Change the group size if the generated page implements it. | Isolate the code, manage its lifecycle and bridge state back to chat. |
 | Intelligent UI | Move a slider in the message. The total changes locally without another model call. | Mount one view per message and choose which state and actions to keep. |
+
+<a name="userscript"></a>
+
+## Use Intelligent UI on a chat website
+
+1. With Tampermonkey enabled, [install the userscript](https://raw.githubusercontent.com/oslijunw/intelligent-ui/main/userscript/intelligent-ui.user.js). Reload the chat page.
+2. Start a conversation and ask for a trip budget with a group-size slider. The first message includes the [DIL prompt](prompts/intelligent-ui.md) and a code-fence rule. The website receives this text even when the script folds it on screen.
+3. Move the slider to recalculate locally. A follow-up button fills the composer so you can review the text and current selection before sending.
+
+The script includes the SDK. It needs no API key or local server. It enables adapters for DeepSeek, ChatGPT, Claude, Gemini, Doubao, Kimi, Qwen, Yuanbao, Zhipu, Grok and Perplexity. On other HTTP(S) sites, enable it from the Tampermonkey menu. Site preferences and conversation markers are stored locally. Editor changes, input limits and site security policies can affect compatibility. The original code remains available.
+
+The userscript and [layout declaration support](docs/reference.md) are available on `main`. To build the [script](userscript/) from the repository, run these commands with Node.js 20 or later.
+
+```sh
+npm ci
+npm run build
+node scripts/build_userscript.mjs
+node --test tests/userscript.test.cjs
+```
 
 <a name="quick-start"></a>
 

@@ -44,6 +44,7 @@ const COMPILE_CODES = new Set([
   'unterminated_math', 'invalid_each_binding',
   'missing_attribute_brace',
   'invalid_attribute_element',
+  'scoped_hook', 'unsupported_statement_scope', 'invalid_text_attribute',
 ]);
 const ACTIONS = new Set(['declared', 'dropped', 'replaced', 'fallback', 'deferred', 'recovered_parse']);
 const BOUNDARIES = new Set(['expression', 'element', 'statement', 'condition', 'iteration']);
@@ -118,10 +119,11 @@ export class DiagnosticReporter {
   reset() { this.flush(); this.entries.clear(); this.deliveries = 0; this.limited = false; }
   destroy() { this.reset(); this.disposed = true; }
 
-  compilation(diagnostics: { code: string; action?: string; line: number; column: number }[], context: DiagnosticContext) {
+  compilation(diagnostics: { code: string; action?: string; stage?: string; line: number; column: number }[], context: DiagnosticContext) {
     for (const diagnostic of diagnostics) this.emit({ phase: 'compile', level: 'warn',
       code: COMPILE_CODES.has(diagnostic.code) ? diagnostic.code : 'compiler_diagnostic',
       action: ACTIONS.has(diagnostic.action ?? '') ? diagnostic.action! : 'reported',
+      ...(diagnostic.stage && BOUNDARIES.has(diagnostic.stage) ? { stage: diagnostic.stage } : {}),
       location: { line: diagnostic.line, column: diagnostic.column } }, context);
   }
 

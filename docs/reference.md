@@ -17,6 +17,28 @@
 `renderers` 与 `componentPolicy` 的名称也不区分大小写，单个注册表内仅大小写不同的
 重复键会被拒绝；显式覆盖内置 renderer 仍然有效。未知组件仍然报告未注册。
 
+## 布局中的声明和文字属性
+
+编译器按原文顺序收集顶层以及 `column`、`row`、`box`、`card`、`grid`、`grid-item`
+中的 `{@body}` 变量和函数声明，之后才为缺少声明的控件补齐状态。例如下面的滑块从 7 开始。
+
+```text
+<column>
+  {@body const [count,setCount] = DIL.useState(7)}
+  <card>
+    <slider min={1} max={20} value={count} onChange={setCount}/>
+    <title text={"合计 ¥" + count * 29}/>
+  </card>
+</column>
+```
+
+`title`、`text`、`caption`、`label`、`badge` 和 `bold` 都接受 `text="文字"` 或
+`text={表达式}`。已有子内容优先。引号内的文字按字面显示，代码示例、SVG 和自定义渲染器沿用原有语义。
+
+`{#if}` 的各分支和 `{#each}` 的每次迭代都有独立作用域，内部声明可以引用当前行的数据。
+将 `DIL.useState` 等 Hook 声明放在分支和循环之外，按需在内部引用。编译器不会把局部
+Hook 或依赖局部变量的控件提升到消息顶层。布局内的赋值等非声明语句也不会提升。
+
 ## 模型接入
 
 将 [通用提示词](../prompts/intelligent-ui.md) 加入模型的系统消息，保留产品自己的角色、
@@ -139,6 +161,9 @@ const view = IntelligentUI.mount(element, {
 | `compile / implicit_state / declared` | 自动补齐状态声明 |
 | `compile / invalid_statement / dropped` | 丢弃不能解析的声明 |
 | `compile / invalid_expression / replaced` | 替换不能解析的表达式 |
+| `compile / scoped_hook / dropped` | 跳过条件或循环内的 Hook 声明。将其移到外层并在分支内引用 |
+| `compile / unsupported_statement_scope / dropped` | 跳过当前作用域不允许的语句。检查声明位置 |
+| `compile / invalid_text_attribute / dropped` | 跳过重复或缺少值的文字属性。只保留一个带值的 `text` |
 | `evaluate / expression_failed / fallback` | 求值异常被局部兜底；相邻界面仍可用 |
 | `sandbox / sandbox_recovery / retry` | 沙箱进入既有恢复流程 |
 | `render / component_policy / hidden或fallback` | 宿主主动屏蔽或降级，不是模型错误 |

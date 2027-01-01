@@ -1,0 +1,211 @@
+// Prefer stable editor/role attributes. Repeated site markup stays in this table.
+const sites = [
+  {
+    hosts: ['chat.deepseek.com'],
+    editor: '#chat-input,textarea[placeholder*="DeepSeek" i],textarea.ds-scroll-area',
+    send: '[data-testid="send-button"],.ds-icon-button--primary,.ds-button--primary',
+    iconGroup: '.ds-button[role="button"],.ds-icon-button[role="button"]',
+    user: '.ds-message:not(:has(.ds-markdown)),[data-testid="ds-message"]:not(:has(.ds-markdown))',
+    answer: '.ds-assistant-message-main-content,.ds-markdown',
+    conversation: /\/(?:a\/)?chat\/s\/([^/]+)/,
+  },
+  {
+    hosts: ['chatgpt.com', 'chat.openai.com'],
+    editor: '#prompt-textarea,[data-testid="prompt-textarea"]',
+    send: '#composer-submit-button,[data-testid="send-button"]',
+    user: '[data-message-author-role="user"]', answer: '[data-message-author-role="assistant"]',
+    conversation: /\/c\/([^/]+)/,
+  },
+  {
+    hosts: ['claude.ai'],
+    editor: '[data-testid="chat-input"],[contenteditable="true"].ProseMirror,[data-testid="chat-input-ssr"]',
+    send: '[data-testid="send-button"],button[aria-label*="Send message" i]',
+    user: '[data-testid="user-message"]', answer: '.font-claude-message,[data-is-streaming]',
+    conversation: /\/chat\/([^/]+)/,
+  },
+  {
+    hosts: ['gemini.google.com'],
+    editor: 'rich-textarea .ql-editor,.ql-editor[role="textbox"]',
+    send: 'button.send-button,[data-test-id="send-button"]',
+    user: 'user-query,.user-query-container', answer: 'model-response,message-content,.model-response-text',
+    conversation: /\/(?:app|gem\/[^/]+)\/([^/]+)/,
+  },
+  {
+    hosts: ['www.doubao.com', 'doubao.com'],
+    editor: '[data-testid="chat_input_input"],#flow-end-msg-send-input,textarea.semi-input-textarea',
+    send: '#flow-end-msg-send,[data-testid="chat_input_send_button"]',
+    user: '[data-testid="send_message"]', answer: '[data-testid="receive_message"],.flow-markdown-body',
+    conversation: /\/chat\/([^/]+)/,
+  },
+  {
+    hosts: ['www.kimi.com', 'kimi.com', 'kimi.moonshot.cn', 'kimi.ai', 'www.kimi.ai'],
+    editor: '.chat-input-editor,.chat-input [contenteditable="true"],[data-lexical-editor="true"]',
+    send: '.send-button,.send-button-container,[data-testid="send-button"]',
+    user: '.chat-content-item-user,.user-content', answer: '.chat-content-item-assistant,.markdown-container',
+    conversation: /\/chat\/([^/]+)/,
+  },
+  {
+    hosts: ['chat.qwen.ai', 'tongyi.aliyun.com', 'qianwen.com', 'www.qianwen.com', 'tongyi.com', 'www.tongyi.com'],
+    editor: '#chat-input,.chat-input textarea,.message-input-textarea,textarea[placeholder*="千问"],[class*="chatInput"] [contenteditable="true"],[contenteditable="true"][data-placeholder*="千问"]',
+    send: '.send-button,[class*="sendButton"],[class*="sendBtn"],.chat-prompt-send-button',
+    user: '[class*="questionItem-"][data-msgid],.chat-user-message', answer: '.markdown-body,.qwen-markdown',
+    conversation: /\/(?:c|chat|conversation|qianwen)\/([^/]+)/,
+  },
+  {
+    hosts: ['yuanbao.tencent.com', 'hy.tencent.com'],
+    editor: '.agent-dialogue__input .ql-editor,.ql-editor[contenteditable="true"],.agent-dialogue__input textarea',
+    send: '.agent-dialogue__input__send,.agent-dialogue__input--send,.style__send-btn,.icon-send',
+    user: '.agent-chat__bubble--human,.agent-chat__bubble--user', answer: '.agent-chat__bubble--ai,.hyc-content-md',
+    conversation: /\/chat\/[^/]+\/([^/]+)/,
+  },
+  {
+    hosts: ['chatglm.cn', 'www.chatglm.cn', 'chat.z.ai', 'chat.glm.ai'],
+    editor: '#chat-input,#chat-prompt,.input-box textarea,.chat-input-editor',
+    send: '.send-btn,.send-button,#send-message-button',
+    user: '.user-message,.question-content', answer: '.markdown-body,.answer-content',
+    conversation: /\/(?:c|chat|main\/alltoolsdetail)\/([^/]+)/,
+  },
+  {
+    hosts: ['grok.com', 'www.grok.com'],
+    editor: '.tiptap[contenteditable="true"],textarea[aria-label*="Grok" i],textarea[placeholder*="ask" i]',
+    send: '[data-testid="send-button"],button[aria-label="Submit"]',
+    user: '.message-bubble.bg-surface-l1,[data-testid="user-message"]', answer: '.response-content-markdown,.response-content',
+    conversation: /\/(?:c|chat)\/([^/]+)/,
+  },
+  {
+    hosts: ['www.perplexity.ai', 'perplexity.ai'],
+    editor: '#ask-input,[data-lexical-editor="true"],textarea[placeholder*="ask" i]',
+    send: 'button[aria-label="Submit"],[data-testid="submit-button"]',
+    user: '[data-testid="query"],[data-testid="user-message"]', answer: '.prose,[data-testid="answer"]',
+    conversation: /\/search\/([^/]+)/,
+  },
+];
+
+const editable = 'textarea,[contenteditable="true"],[contenteditable=""],[contenteditable="plaintext-only"]';
+const excluded = '[data-iui],nav,aside,header,[role="search"],[role="dialog"],[aria-hidden="true"],[hidden],.monaco-editor,.cm-editor,pre';
+const genericUser = '[data-message-author-role="user"],[data-testid="user-message"],[data-role="user"],[data-author="user"],[data-role="human"],.user-message,.message.user,.message.human,.chat-message-user';
+const genericAnswer = '[data-message-author-role="assistant"],[data-testid="assistant-message"],[data-role="assistant"],[data-author="assistant"],.assistant-message,.message.assistant';
+const sendSelector = '[data-testid="send-button"],[data-testid="send-message-button"],.send-button,.send-btn,[data-action="send"],#send-button,[aria-label="发送"],[aria-label="send" i]';
+const buttonSelector = 'button,[role="button"],input[type="submit"]';
+const labelledSend = /^(?:发送(?:消息|提问|问题)?|提交|send(?: message| prompt)?|submit(?: query)?|ask)(?:$|\s*[(（]|[ ⌘↵])/i;
+const validId = value => value && !/^(?:new|create|chat|home|index|0|alltoolsdetail)$/i.test(value);
+const buttonLabel = button => (button.getAttribute('aria-label') || button.title || button.textContent || '').trim();
+
+function route(site) {
+  const url = new URL(location.href);
+  const parts = url.hash.match(/^#!?(\/[^?]*)(?:\?(.*))?$/);
+  const path = (parts?.[1] || url.pathname).replace(/\/+$/, '');
+  const params = parts ? new URLSearchParams(parts[2]) : url.searchParams;
+  for (const key of ['conversation_id', 'conversationId', 'chat_id', 'chatId', 'session_id', 'sessionId', 'threadId', 'thread_id', 'cid']) {
+    const value = params.get(key);
+    if (validId(value)) return key + '/' + value;
+  }
+  const match = path.match(site?.conversation || /\/(?:app|c|chats?|conversations?|sessions?|threads?|room|s|t)\/([^/]+)$/i);
+  if (validId(match?.[1])) return path;
+  const root = document.querySelector('main[data-conversation-id],main[data-chat-id],[role="log"][data-thread-id],[data-chat-id][aria-current="true"]');
+  const id = root?.dataset.conversationId || root?.dataset.chatId || root?.dataset.threadId;
+  return validId(id) ? 'dom/' + id : '';
+}
+
+export function adapter() {
+  const site = sites.find(row => row.hosts.includes(location.hostname));
+  const user = [site?.user, genericUser].filter(Boolean).join(',');
+  const answer = [site?.answer, genericAnswer].filter(Boolean).join(',');
+  const send = [site?.send, sendSelector].filter(Boolean).join(',');
+  function usable(node) {
+    if (!node.matches(editable) || node.matches(':disabled,[readonly],[aria-disabled="true"],[aria-readonly="true"]')
+        || node.closest(excluded + ',' + user + ',' + answer)) return false;
+    const label = [node.id, node.getAttribute('placeholder'), node.getAttribute('aria-label'), node.getAttribute('data-placeholder')].join(' ');
+    if (/\b(comment|feedback|rename|filter|title)\b|搜索历史|搜索对话|反馈|评论|重命名/i.test(label)) return false;
+    if (!(site && node.matches(site.editor)) && /\bsearch\b|搜索/i.test(label)) return false;
+    const style = getComputedStyle(node);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  }
+  function composer() {
+    if (site) {
+      const primary = [...document.querySelectorAll(site.editor)].filter(usable).at(-1);
+      if (primary) return primary;
+    }
+    // Unknown hosts require explicit opt-in, plus evidence that this is a chat editor.
+    const candidates = [...document.querySelectorAll(editable)].filter(usable);
+    return candidates.reverse().find(node => {
+      const label = [node.id, node.className, node.getAttribute('placeholder'), node.getAttribute('aria-label'),
+        node.getAttribute('data-placeholder')].join(' ');
+      return /chat|prompt|ask\b|message|composer|对话|提问|询问|消息|聊聊|问我|发给/i.test(label)
+        || node.closest('[data-chat-input],.chat-input,.composer,[data-testid*="composer"]')
+        || node.closest('form')?.querySelector(send)
+        || (site && candidates.length === 1 && node.matches('textarea,.ProseMirror,.ql-editor,[role="textbox"]'))
+        || (candidates.length === 1 && [...node.parentElement.querySelectorAll(buttonSelector)]
+          .some(button => button.matches(send) || labelledSend.test(buttonLabel(button))));
+    });
+  }
+  function isSend(target, editor) {
+    const button = target.closest(send + ',' + buttonSelector);
+    if (!button || button.closest('[data-iui],[aria-disabled="true"],:disabled,nav,aside,' + user + ',' + answer)) return false;
+    const label = buttonLabel(button);
+    if (/stop|cancel|停止|取消|录音|voice|dictat|上传|附件|attach/i.test(label)
+        || /stop/.test(button.dataset.testid || '') || button.matches('.stop,.disabled,[class*="--disabled"]')) return false;
+    const form = editor.closest('form');
+    if (form && button.closest('form') && button.closest('form') !== form) return false;
+    if (button.closest('[role="search"],[role="dialog"]')) return false;
+    // DeepSeek also uses an unlabelled icon after the attachment button.
+    const icon = !label && site?.iconGroup && button.matches(site.iconGroup);
+    if (!icon && !target.closest(send) && !labelledSend.test(label)
+        && !(form && button.form === form && button.type === 'submit')) return false;
+    if ((button.form && button.form === form) || (!icon && button.parentElement === editor.parentElement)) return true;
+    let parent = editor.parentElement;
+    for (let n = 0; parent && parent !== document.body && n < 7; n++, parent = parent.parentElement) {
+      if (!parent.contains(button)) continue;
+      if (!icon || button.matches(send)) return true;
+      const group = parent.querySelectorAll(site.iconGroup);
+      return group.length > 1 && group[group.length - 1] === button;
+    }
+    return false;
+  }
+  return { known: Boolean(site), user, answer, composer, isSend, conversation: () => route(site) };
+}
+
+export function readEditor(node) {
+  return node.matches('textarea') ? node.value : node.innerText ?? node.textContent;
+}
+
+// Use the native value setter so controlled textareas see the input. In rich editors
+// insert at the end through the editor's selection, preserving mentions and pills.
+export function editEnd(node, text, from) {
+  const original = readEditor(node);
+  const start = from ?? original.length;
+  const value = original.slice(0, start) + text;
+  if (node.matches('textarea')) {
+    if (node.maxLength >= 0 && value.length > node.maxLength) return false;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(node, value);
+    node.setSelectionRange(value.length, value.length);
+  } else {
+    node.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    if (!selection) return false;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    if (from == null) range.collapse(false);
+    else {
+      // Only remove the injected suffix. Never replace a rich draft with plain text.
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      let leaf;
+      while ((leaf = walker.nextNode())) {
+        const offset = leaf.data.indexOf(original.slice(start).trimStart().split('\n')[0]);
+        if (offset < 0) continue;
+        range.setStart(leaf, leaf.data.slice(0, offset).endsWith('\n\n') ? offset - 2 : offset);
+        break;
+      }
+      if (!leaf) return false;
+    }
+    selection.removeAllRanges();
+    selection.addRange(range);
+    if (document.execCommand?.(text ? 'insertText' : 'delete', false, text)) return true;
+    range.deleteContents();
+    if (text) range.insertNode(document.createTextNode(text));
+    selection.collapseToEnd();
+  }
+  node.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true,
+    inputType: text ? 'insertText' : 'deleteContentBackward', data: text || null }));
+  return true;
+}

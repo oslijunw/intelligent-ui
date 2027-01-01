@@ -1,7 +1,7 @@
 'use strict';
 /**
- * Repairs for the two mistakes models make most often, applied before codegen.
- * Each one is recorded as a diagnostic so the developer panel shows what was fixed.
+ * Normalize layout declarations and text shorthand, then diagnose common
+ * mistakes in model output before code generation.
  *
  * 1. Undeclared controlled state.
  *      <segmented-control value={usage} onChange={setUsage} options={…}/>
@@ -14,10 +14,72 @@
  *    inside parses fine; the fence lines would render as literal backticks. They are
  *    dropped during markdown lowering (see markdown.js); here we only report them.
  */
-const { splitStatements } = require('./statements');
-const { isExpression } = require('./validate');
+const { splitStatements, rewriteStatement, declarationIssue } = require('./statements');
+const { isExpression, isStatement } = require('./validate');
+const { readBalanced } = require('./scanner');
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
+const LAYOUT = new Set(['column', 'card', 'box', 'row', 'grid', 'grid-item']);
+const TEXT = new Set(['title', 'caption', 'label', 'text', 'badge', 'bold']);
+const OPAQUE = new Set(['code', 'pre', 'code-block', 'svg', 'AppBlock']);
+
+// Source positions always refer to the original input. Never reparse a string
+// attribute as Markdown, an element or an executable expression.
+function textContent(node, source, issues) {
+  const values = node.attrs.filter(attr => attr.name === 'text');
+  if (!values.length || !node.closed) return;
+  node.attrs = node.attrs.filter(attr => attr.name !== 'text');
+  if (node.children.length) return;
+  const attr = values[0];
+  node.synthetic = true;
+  if (values.length !== 1 || attr.kind === 'boolean') {
+    issues.push({ code: 'invalid_text_attribute', action: 'dropped', stage: 'expression', pos: attr.pos });
+  } else if (attr.kind === 'string') {
+    node.children.push({ type: 'text', value: attr.value, raw: true, pos: attr.pos });
+  } else {
+    const end = attr.kind === 'expr' ? readBalanced(source, attr.pos).end : attr.pos + attr.value.length;
+    node.children.push({ type: 'expr', code: attr.value, pos: attr.pos, end, source: source.slice(attr.pos, end) });
+  }
+}
+
+// Layout containers are transparent to declarations. Each branch and loop
+// body owns a separate declaration list which codegen evaluates in that scope.
+function prepareDocument(nodes, source, options, issues) {
+  const document = [];
+  const custom = new Set((options.componentNames || []).map(name => name.toLowerCase()));
+  function visit(list, scope, top = false) {
+    for (const node of list) {
+      if (node.type === 'stmt') {
+        if (!top && (node.name !== 'body' || !scope)) {
+          issues.push({ code: 'unsupported_statement_scope', action: 'dropped', stage: 'statement', pos: node.pos });
+          continue;
+        }
+        if (!top) {
+          const span = readBalanced(source, node.pos);
+          if (!span.ok || span.inner.slice('@body'.length).trim() !== node.code) continue;
+        }
+        for (const code of splitStatements(node.code)) {
+          const issue = !top && declarationIssue(code, scope !== document);
+          if (issue || !isStatement(rewriteStatement(code))) {
+            issues.push({ code: issue || 'invalid_statement', action: 'dropped', stage: 'statement', pos: node.pos });
+          } else scope.push({ code, pos: node.pos });
+        }
+      } else if (node.type === 'if' || node.type === 'each') {
+        for (const branch of node.type === 'if' ? node.branches : [node]) {
+          const local = [];
+          visit(branch.body, local);
+          if (local.length) branch.statements = local;
+        }
+      } else if (node.type === 'element' && !OPAQUE.has(node.name)) {
+        const builtin = !custom.has(node.name.toLowerCase());
+        if (builtin && TEXT.has(node.name)) textContent(node, source, issues);
+        visit(node.children, builtin && LAYOUT.has(node.name) ? scope : null);
+      }
+    }
+  }
+  visit(nodes, document, true);
+  return document;
+}
 
 /** Every identifier a set of statements declares (`const a`, `[a,setA]`, `function f`). */
 function declaredNames(statements) {
@@ -65,8 +127,8 @@ function seedFor(node) {
 
 function controlPairs(nodes, out = []) {
   for (const n of nodes) {
-    if (n.type === 'if') { n.branches.forEach((b) => controlPairs(b.body, out)); continue; }
-    if (n.type === 'each') { controlPairs(n.body, out); continue; }
+    // Never seed a global hook from a row or a conditional branch. Its value
+    // or minimum may depend on bindings unavailable outside that branch.
     if (n.type !== 'element') continue;
     const value = n.attrs.find((a) => (a.name === 'value' || a.name === 'checked') && a.kind === 'expr');
     const change = n.attrs.find((a) => a.name === 'onChange' && a.kind === 'expr');
@@ -113,4 +175,4 @@ function findFences(nodes) {
   return out;
 }
 
-module.exports = { repairUndeclaredState, findFences, declaredNames, splitStatements };
+module.exports = { prepareDocument, repairUndeclaredState, findFences, declaredNames, splitStatements };

@@ -9,6 +9,73 @@ import { calculator, scenarios } from './fixtures';
 const payload = (result: ReturnType<typeof compileSource>) => ({ compiledDil: result.code, constants: result.constants, appData: result.appData });
 
 describe('DIL compiler and actual sandbox runtime', () => {
+  it.each([false, true])('collects layout declarations before implicit state repair (host=%s)', preserveMarkdown => {
+    const source = `{@body const base = 1000000}
+<Column>
+  <card><row><box>{@body const [amount,setAmount] = DIL.useState(base)}</box></row></card>
+  <grid><grid-item>{@body const [rate,setRate] = DIL.useState(3.85)}</grid-item></grid>
+  {@body const [years,setYears] = DIL.useState(30)}
+  {@body const months = 12 * years}
+  {@body const monthly = DIL.useMemo(() => {
+    const r = rate / 1200;
+    return Math.round(amount * r / (1 - Math.pow(1 + r, -months)));
+  }, [amount,rate,months])}
+  <slider min={100000} value={amount} onChange={setAmount}/>
+  <slider min={0} value={rate} onChange={setRate}/>
+  <slider min={1} value={years} onChange={setYears}/>
+  <title text="月供"/><text text={monthly}/>
+</Column>
+{@body const total = monthly * months}
+<badge text={total}/>`;
+    const result = compileSource(source, { preserveMarkdown });
+    expect(result.diagnostics).toEqual([]);
+    expect(result.stateKeys).toEqual(['amount', 'rate', 'years']);
+    const worker = harness.createWorkerHarness();
+    worker.createRunner('loan', payload(result));
+    const tree = worker.latest.tree;
+    expect(harness.nodes(tree, 'slider').map((n: any) => n.p.value)).toEqual([1000000, 3.85, 30]);
+    expect(harness.text(harness.nodes(tree, 'text')[0])).toBe('4688');
+    expect(harness.text(harness.nodes(tree, 'badge')[0])).toBe(String(4688 * 360));
+  });
+
+  it('keeps branch and row bindings local, including nested layouts and shadowed names', () => {
+    const source = `{@body const label = "outer"}
+<column>
+  {#each [1,2] as row, i}
+    <card>{@body const label = row + i}
+      {#if row === 1}<row>{@body const inner = label + 9}<label text={inner}/></row>
+      {:else}{@body const inner = label * 10}<label text={inner}/>{/if}
+      <text text={label}/>
+    </card>
+  {/each}
+  <caption text={label}/><badge text={typeof inner}/>
+</column>`;
+    const result = compileSource(source), worker = harness.createWorkerHarness();
+    worker.createRunner('scope', payload(result));
+    expect(result.diagnostics).toEqual([]);
+    expect(harness.nodes(worker.latest.tree, 'label').map(harness.text)).toEqual(['10', '30']);
+    expect(harness.nodes(worker.latest.tree, 'text').map(harness.text)).toEqual(['1', '3']);
+    expect(harness.text(harness.nodes(worker.latest.tree, 'caption')[0])).toBe('outer');
+    expect(harness.text(harness.nodes(worker.latest.tree, 'badge')[0])).toBe('undefined');
+  });
+
+  it('keeps literal text opaque, prioritizes existing children and respects custom renderers', () => {
+    const source = '<card><TITLE text="{literal} <button>code</button>"/><label text="ignored">shown</label>'
+      + '<code><text text="literal"/>{@body const hidden=42}</code><caption text={typeof hidden}/></card>';
+    const result = compileSource(source, { preserveMarkdown: true }), worker = harness.createWorkerHarness();
+    worker.createRunner('literal-title', payload(result));
+    expect(harness.nodes(worker.latest.tree, 'button')).toHaveLength(0);
+    expect(harness.text(harness.nodes(worker.latest.tree, 'title')[0])).toBe('{literal} <button>code</button>');
+    expect(harness.text(harness.nodes(worker.latest.tree, 'label')[0])).toBe('shown');
+    expect(harness.text(harness.nodes(worker.latest.tree, 'caption')[0])).toBe('undefined');
+    const custom = compileSource('<title text="unchanged"/>', { componentNames: ['Title'] });
+    worker.setCompiledDil(payload(custom));
+    expect(harness.nodes(worker.latest.tree, 'title')[0].p.text).toBe('unchanged');
+    const layout = compileSource('<card><title text="静态"/><text text="123"/></card>', { staticLayout: true });
+    expect(harness.text(layout.staticTree)).toBe('静态123');
+    expect(layout.fallbackMarkdown).toContain('静态');
+  });
+
   it.each([false, true])('retains SVG namespace context through every streamed prefix (Markdown=%s)', preserveMarkdown => {
     const source = '<text>图外文字</text><SVG viewBox="0 0 120 80"><g>{#if true}<TEXT x="10" y="20">归属核对</TEXT>{/if}{#each [1,2] as n}<text x="10" y={n*20+20}>{n}</text>{/each}</g></svg><text>图后文字</text>';
     const worker = harness.createWorkerHarness();

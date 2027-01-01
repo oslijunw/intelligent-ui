@@ -24,6 +24,39 @@ const payload = (source: string, sourceVersion = 1, streaming = false) => {
 };
 
 describe('structured diagnostics through the actual compiler and Worker', () => {
+  it('locates failed text props and scoped declarations without hiding neighbors or leaking source', async () => {
+    const { view, events, root } = start();
+    const source = `<column>
+{@body const problem = missing.key}
+<title text={privateData + }/>
+<caption text={unavailable.value}/>
+{#each [1,2] as item}
+<card>{@body const [qty,setQty] = DIL.useState(item)}<slider value={qty} onChange={setQty}/></card>
+{/each}
+<badge text="正常"/>
+</column>`;
+    const result = compileSource(source);
+    expect(result.stateKeys).toEqual([]);
+    view.update({ messageId: 'case', text: source }); await flush();
+    expect(root.textContent).toContain('正常');
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ phase: 'compile', code: 'scoped_hook', action: 'dropped', stage: 'statement', location: { line: 6, column: 7 } }),
+      expect.objectContaining({ phase: 'compile', code: 'invalid_expression', action: 'replaced', stage: 'expression', location: { line: 3, column: 13 } }),
+      expect.objectContaining({ phase: 'evaluate', code: 'expression_failed', stage: 'statement', location: { line: 2, column: 1 } }),
+      expect.objectContaining({ phase: 'evaluate', code: 'expression_failed', stage: 'expression', location: { line: 4, column: 15 } }),
+    ]));
+    expect(JSON.stringify(events)).not.toMatch(/privateData|missing|unavailable|qty|item/);
+  });
+
+  it('skips unsupported nested statements and unselected branches without side effects', async () => {
+    const { view, events, root } = start();
+    const text = '{@body let n=1}<box>{@body n++}{#if false}{@body const value=missing.key}<text text={value}/>{/if}<title text={n}/></box>';
+    view.update({ messageId: 'm', text }); await flush();
+    expect(root.querySelector('.dil-title')?.textContent).toBe('1');
+    expect(events.some(e => e.code === 'unsupported_statement_scope')).toBe(true);
+    expect(events.filter(e => e.phase === 'evaluate')).toEqual([]);
+  });
+
   it('reports repairs and dropped statements once, without onError or private source', async () => {
     const onError = vi.fn(); const { view, events } = start({ onError });
     const source = '<input value={privateName} onChange={setPrivateName}/>\n{@body const secret = {token:}}\n<text>OK</text>';

@@ -8,7 +8,7 @@ Intelligent UI 是面向聊天应用的浏览器 SDK。模型在同一条文本�
 
 [下载 v0.2.2 浏览器构建与示例](https://github.com/oslijunw/intelligent-ui/releases/download/v0.2.2/intelligent-ui-0.2.2.zip) · [版本说明](https://github.com/oslijunw/intelligent-ui/releases/tag/v0.2.2) · TypeScript · ES Modules · [License](LICENSE)
 
-[快速开始](#quick-start) · [时间轴](#timeline) · [物理实验](#physics) · [流式接入](#stream) · [示例](#gallery) · [组件](#components) · [接入说明](#integration)
+[油猴脚本](#userscript) · [快速开始](#quick-start) · [时间轴](#timeline) · [物理实验](#physics) · [流式接入](#stream) · [示例](#gallery) · [组件](#components) · [接入说明](#integration)
 
 <table>
   <tr>
@@ -36,6 +36,25 @@ Intelligent UI 是面向聊天应用的浏览器 SDK。模型在同一条文本�
 | Markdown | 查看预先列出的费用表。 | 渲染文本和表格。 |
 | 生成的 HTML + JS | 如果页面实现了人数输入，就能自行调整。 | 隔离代码、管理页面生命周期，并把状态传回对话。 |
 | Intelligent UI | 拖动消息内的滑块即可在本地重新计算，无需再请求模型。 | 为每条消息挂载一个视图，决定保存哪些状态、允许哪些动作。 |
+
+<a name="userscript"></a>
+
+## 在聊天网站使用油猴脚本
+
+1. 启用 Tampermonkey，点击[安装 Intelligent UI 脚本](https://raw.githubusercontent.com/oslijunw/intelligent-ui/main/userscript/intelligent-ui.user.js)，安装后刷新聊天页面。
+2. 新建对话，试试「做一个旅行预算表，用滑块调整人数，实时计算人均费用」。脚本在该会话首次发送时附加 [DIL 提示词](prompts/intelligent-ui.md)和代码围栏规则。页面会折叠这段文字，网站仍会收到完整内容。
+3. 拖动滑块即可在本地重新计算。点击继续对话的按钮后，脚本会把问题和当前选择填入输入框，供你确认发送。
+
+脚本已内置 SDK，无需 API Key 或本地服务。DeepSeek、ChatGPT、Claude、Gemini、豆包、Kimi、通义千问、腾讯元宝、智谱、Grok 和 Perplexity 默认启用。其他 HTTP(S) 网站可通过油猴菜单开启。脚本在本地记录站点开关和会话注入标记。页面改版、输入长度限制和网站安全策略可能影响使用，可随时查看原始代码。
+
+油猴脚本和[布局声明兼容规则](docs/reference.md)已在 `main` 分支提供。如需自行构建[脚本源码](userscript/)，请在仓库根目录使用 Node.js 20 或更高版本运行以下命令。
+
+```sh
+npm ci
+npm run build
+node scripts/build_userscript.mjs
+node --test tests/userscript.test.cjs
+```
 
 <a name="quick-start"></a>
 

@@ -1,0 +1,136 @@
+import { adapter, editEnd, readEditor } from './adapters.js';
+import { hasPrompt } from './prompt.js';
+import { createSession, promptNodes } from './session.js';
+import { renderer, createSwitch } from './renderer.js';
+
+export function start(loadSDK) {
+  if (window.top !== window || !/^https?:$/.test(location.protocol)) return;
+  const site = adapter();
+  const key = 'iui:enabled:' + location.origin;
+  const fallback = new Map();
+  const store = {
+    get(name, defaultValue = false) {
+      try { return GM_getValue(name, defaultValue); }
+      catch { return fallback.get(name) ?? defaultValue; }
+    },
+    set(name, value) {
+      fallback.set(name, value);
+      try { GM_setValue(name, value); } catch { /* Tab-only if storage is unavailable. */ }
+    },
+  };
+  let enabled = store.get(key, site.known);
+  let menu, session, views, control, sdk, timer, replaying;
+
+  function schedule() {
+    if (timer == null) timer = setTimeout(sync, 75);
+  }
+  function sync() {
+    timer = null;
+    if (!document.body || (!enabled && !site.known)) return;
+    const editor = site.composer();
+    if (editor && !control) control = createSwitch(toggle);
+    control?.update(editor, enabled);
+    if (!enabled) return;
+    const markers = promptNodes(site);
+    session.observe(markers);
+    views.sync(markers);
+  }
+
+  function continueChat(action) {
+    const editor = site.composer();
+    if (!enabled || action.signal.aborted || !editor) return false;
+    const text = String(action.params?.text || '').trim();
+    if (!text) return false;
+    const state = Object.keys(action.state || {}).length ? '\n当前选择：' + JSON.stringify(action.state) : '';
+    const draft = readEditor(editor);
+    editor.focus();
+    // Never invoke a site's send handler on behalf of model-generated content.
+    return editEnd(editor, (draft.trim() ? '\n\n' : '') + text + state);
+  }
+
+  function intercept(event) {
+    if (!enabled || event === replaying || event.defaultPrevented || !(event.target instanceof Element)
+        || event.target.closest('[data-iui]')) return;
+    if (event.type === 'keydown' && (event.key !== 'Enter' || event.shiftKey || event.altKey
+        || event.isComposing || event.keyCode === 229 || event.repeat)) return;
+    if (event.type === 'click') {
+      const nav = event.target.closest('a[href],button,[role="button"]');
+      const name = (nav?.getAttribute('aria-label') || nav?.title || nav?.textContent || '').trim();
+      if (nav && (/^(?:新建对话|新对话|开启新对话|新建聊天|新聊天|new chat|new conversation)(?:$|\s)/i.test(name)
+          || /new-chat|new-conversation/.test(nav.dataset.testid || ''))) {
+        session.navigate(true);
+        return;
+      }
+      if (nav?.matches('a[href]')) { session.navigate(); return; }
+    }
+    const editor = site.composer();
+    if (!editor) return;
+    if (event.type === 'keydown' && !editor.contains(event.target)) return;
+    if (event.type === 'submit' && event.target !== editor.closest('form')) return;
+    if (event.type === 'click' && !site.isSend(event.target, editor)) return;
+    const inserted = session.inject(editor);
+    // Lexical commits an input in a microtask. Its send handler can otherwise
+    // consume the previous editor state, even though the DOM already changed.
+    if (!inserted || !event.cancelable || !editor.matches('[data-lexical-editor="true"]')
+        || event.type === 'submit') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const target = event.target;
+    const url = location.href;
+    const active = session;
+    const replay = event.type === 'keydown' ? new KeyboardEvent('keydown', event) : new MouseEvent('click', event);
+    setTimeout(() => {
+      if (session !== active || location.href !== url || !target.isConnected || site.composer() !== editor
+          || !hasPrompt(readEditor(editor))) return;
+      replaying = replay;
+      try { target.dispatchEvent(replay); }
+      finally { replaying = null; }
+    }, 0);
+  }
+
+  const observer = new MutationObserver(schedule);
+  // Hash routers can assign the conversation ID via a hashchange after sending.
+  // Let the session reconcile that transition before resetting any receipt.
+  const navigation = schedule;
+  function toggle() {
+    enabled = !enabled;
+    store.set(key, enabled);
+    configure();
+  }
+  function configure() {
+    observer.disconnect();
+    clearTimeout(timer);
+    timer = null;
+    session?.destroy();
+    views?.destroy();
+    session = views = null;
+    if (menu != null) GM_unregisterMenuCommand(menu);
+    menu = GM_registerMenuCommand((enabled ? '在本站停用' : '在本站启用') + ' Intelligent UI', toggle);
+    for (const type of ['keydown', 'click', 'submit']) {
+      window.removeEventListener(type, intercept, true);
+      if (enabled) window.addEventListener(type, intercept, true);
+    }
+    for (const type of ['popstate', 'hashchange']) {
+      window.removeEventListener(type, navigation);
+      if (enabled) window.addEventListener(type, navigation);
+    }
+    window.removeEventListener('resize', schedule);
+    if (!enabled && !site.known) {
+      control?.destroy();
+      control = null;
+      return;
+    }
+    if (enabled) {
+      session = createSession(site, store, schedule);
+      views = renderer(site, () => sdk ??= loadSDK(), continueChat);
+    }
+    window.addEventListener('resize', schedule);
+    observer.observe(document, {
+      childList: true, subtree: true, characterData: enabled, attributes: true,
+      attributeFilter: ['data-language', 'data-lang', 'class',
+        'contenteditable', 'data-chat-id', 'data-thread-id', 'data-conversation-id', 'data-status', 'data-send-status'],
+    });
+    schedule();
+  }
+  configure();
+}

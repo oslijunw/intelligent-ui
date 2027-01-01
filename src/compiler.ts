@@ -12,7 +12,7 @@ export interface Compilation {
   fallbackMarkdown: string;
   proseMarkdown: string;
   requiredComponents: string[];
-  diagnostics: { code: string; action?: string; line: number; column: number }[];
+  diagnostics: { code: string; action?: string; stage?: string; line: number; column: number }[];
   appBlocks: AppBlockSource[];
   /** Original Markdown, only when parsing found no executable or rich nodes. */
   staticMarkdown?: string;

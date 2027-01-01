@@ -26,9 +26,9 @@ const { toFallback, tidyFallback } = require('./fallback');
 const { genuiComponents, genuiComponentPatches } = require('./genui-components');
 const { readBalanced, splitEachClause } = require('./scanner');
 const { lowerMarkdown, preserveMarkdown } = require('./markdown');
-const { repairUndeclaredState, findFences } = require('./repair');
+const { prepareDocument, repairUndeclaredState, findFences } = require('./repair');
 const { lineCol } = require('./scanner');
-const { isExpression, isStatement, isProgram } = require('./validate');
+const { isExpression, isProgram } = require('./validate');
 const { INTRINSIC, resolutionId, createNameResolver } = require('./components');
 const { createCompilationCache } = require('./incremental');
 const { immutableBindings } = require('./dependencies');
@@ -85,6 +85,9 @@ function compile(source, options = {}) {
   const t0 = Date.now();
   const { nodes, diagnostics: parseDiagnostics } = options.compilationCache ? options.compilationCache.parse(source, options) : parse(source, options);
   const diagnostics = [...parseDiagnostics];
+  const issues = [];
+  const declarations = prepareDocument(nodes, source, options, issues);
+  for (const { pos, ...issue } of issues) diagnostics.push({ ...issue, ...lineCol(source, pos) });
   // Invalid body expressions stay opaque through Markdown lowering. They are
   // literal source, never another opportunity to parse markup or execute code.
   const recoverExpressions = list => {
@@ -92,7 +95,7 @@ function compile(source, options = {}) {
       if (node.type === 'expr' && (node.complete === false || !isExpression(node.code))) {
         node.recoveryText = node.source;
         node.deferred = Boolean(options.streaming);
-        if (node.complete !== false) diagnostics.push({ code: 'invalid_expression', action: 'replaced', ...lineCol(source, node.pos) });
+        if (node.complete !== false) diagnostics.push({ code: 'invalid_expression', action: 'replaced', stage: 'expression', ...lineCol(source, node.pos) });
       } else if (node.type === 'if') node.branches.forEach(branch => recoverExpressions(branch.body));
       else if (node.type === 'each') recoverExpressions(node.body);
       else if (node.type === 'element') recoverExpressions(node.children);
@@ -131,24 +134,12 @@ function compile(source, options = {}) {
       stateKeys: [], requiredComponents: [], fallbackMarkdown: tidyFallback(toFallback(nodes)), proseMarkdown: '', diagnostics };
   }
   const site = (pos, boundary) => JSON.stringify({ ...((options.sourceLocation || ((offset) => lineCol(source, offset)))(pos ?? 0)), boundary });
-  const declaredNodes = nodes.filter((n) => n.type === 'stmt').flatMap((n) => splitStatements(n.code).map(code => ({ code, pos: n.pos })));
-  const declared = declaredNodes.map(n => n.code);
-  // Repairs for common model mistakes; each is reported next to the parse diagnostics.
-  const implicit = repairUndeclaredState(nodes, declared.filter((c) => isStatement(rewriteStatement(c))));
-  // A statement that does not parse is dropped (its names then fall to
-  // implicit-state repair or to the per-element guards) rather than failing the program.
-  const stmtNodes = nodes.filter((n) => n.type === 'stmt');
-  const dropped = [];
-  const valid = declared.filter((code) => {
-    if (isStatement(rewriteStatement(code))) return true;
-    const owner = stmtNodes.find((n) => n.code.includes(code.slice(0, 40))) || stmtNodes[0];
-    dropped.push({ code: 'invalid_statement', action: 'dropped', pos: owner ? owner.pos : 0, snippet: code.slice(0, 80) });
-    return false;
-  });
-  const statements = [...implicit.statements, ...valid];
+  const declared = declarations.map(item => item.code);
+  const implicit = repairUndeclaredState(nodes, declared);
+  const statements = [...implicit.statements, ...declared];
   const { tree, constants, components, shimSources, resolutions, invalid } = createGenerator(site,
     { ...options, memoBindings: options.memoize ? immutableBindings(statements) : new Set() }).generate(lowered);
-  for (const r of [...implicit.repairs, ...findFences(nodes), ...dropped, ...invalid]) {
+  for (const r of [...implicit.repairs, ...findFences(nodes), ...invalid]) {
     const { pos, ...rest } = r;
     diagnostics.push({ ...rest, ...lineCol(source, pos) });
   }
@@ -156,7 +147,8 @@ function compile(source, options = {}) {
   const body = [
     'const __dilConstants=DIL.useConstants();',
     'const __dilModelDataBindings=DIL.useAppData((appData)=>appData.opGenui?.modelDataBindings??{});',
-    ...statements.map((s) => `${rewriteStatement(s, site(declaredNodes.find(n => n.code === s)?.pos, 'statement'))};`),
+    ...implicit.statements.map((s, i) => `${rewriteStatement(s, site(implicit.repairs[i].pos, 'statement'))};`),
+    ...declarations.map(({ code, pos }) => `${rewriteStatement(code, site(pos, 'statement'))};`),
     `return ${tree};`,
   ].join('\n');
 

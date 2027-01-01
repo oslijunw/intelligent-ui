@@ -1,0 +1,548 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const { createWorkerHarness } = require('./worker-harness.cjs');
+
+const script = new vm.Script(readFileSync(path.join(__dirname, '../userscript/intelligent-ui.user.js'), 'utf8'),
+  { filename: 'intelligent-ui.user.js' });
+const begin = '【IntelligentUI · DIL/1】';
+const end = '【/IntelligentUI】';
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check, timeout = 2200) {
+  const deadline = Date.now() + timeout;
+  while (!check()) {
+    if (Date.now() > deadline) assert.fail('Timed out waiting for ' + check);
+    await wait(15);
+  }
+}
+const basic = '<main></main><form><textarea id="chat-input"></textarea><button type="submit">发送</button></form>';
+function page(t, url, html = basic, storage = new Map()) {
+  const dom = new JSDOM('<!doctype html>' + html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window: w } = dom;
+  const doc = w.document;
+  const errors = [];
+  const menu = new Map();
+  w.addEventListener('error', e => errors.push(e.error));
+  w.addEventListener('submit', e => e.preventDefault());
+  Object.assign(w, {
+    TextEncoder, TextDecoder, structuredClone,
+    GM_getValue: (key, fallback) => storage.get(key) ?? fallback,
+    GM_setValue: (key, value) => storage.set(key, value),
+    GM_registerMenuCommand(name, handler) { menu.set(name, handler); return name; },
+    GM_unregisterMenuCommand(name) { menu.delete(name); },
+  });
+  script.runInContext(dom.getInternalVMContext());
+  t.after(() => { w.close(); assert.deepEqual(errors, []); });
+  const editor = doc.querySelector('textarea,[contenteditable]');
+  const get = () => editor.matches('textarea') ? editor.value : editor.textContent;
+  const set = text => { if (editor.matches('textarea')) editor.value = text; else editor.textContent = text; };
+  function enter(extra = {}) {
+    editor.dispatchEvent(new w.KeyboardEvent('keydown', { bubbles: true, key: 'Enter', cancelable: true, ...extra }));
+  }
+  return { w, doc, editor, set, get, enter, storage, toggle: () => [...menu.values()][0]() };
+}
+
+const sites = [
+  ['chat.deepseek.com/a/chat/s/abc', '<textarea id="chat-input"></textarea>', '<div role="button" class="ds-icon-button--primary"></div>'],
+  ['chatgpt.com/c/a', '<div id="prompt-textarea" contenteditable="true"></div>', '<button data-testid="send-button"></button>'],
+  ['claude.ai/chat/b', '<div class="ProseMirror" contenteditable="true"></div>', '<button aria-label="Send message"></button>'],
+  ['gemini.google.com/app/c', '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>', '<button class="send-button"></button>'],
+  ['www.doubao.com/chat/d', '<textarea data-testid="chat_input_input"></textarea>', '<button id="flow-end-msg-send"></button>'],
+  ['www.kimi.com/chat/e', '<div class="chat-input-editor" contenteditable="true"></div>', '<div class="send-button-container"></div>'],
+  ['chat.qwen.ai/c/f', '<textarea id="chat-input"></textarea>', '<button class="chat-prompt-send-button"></button>'],
+  ['yuanbao.tencent.com/chat/agent/g', '<div class="ql-editor" contenteditable="true"></div>', '<button class="agent-dialogue__input__send"></button>'],
+  ['chatglm.cn/main/alltoolsdetail?cid=h', '<textarea id="chat-prompt"></textarea>', '<button id="send-message-button"></button>'],
+  ['grok.com/c/i', '<div class="tiptap" contenteditable="true"></div>', '<button aria-label="Submit"></button>'],
+  ['www.perplexity.ai/search/j', '<div contenteditable="true" id="ask-input"></div>', '<button data-testid="submit-button"></button>'],
+];
+test('the first message carries the complete repository prompt followed only by the web fence rule', t => {
+  const native = readFileSync(path.join(__dirname, '../prompts/intelligent-ui.md'), 'utf8').replace(/\r\n?/g, '\n').trim();
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/native');
+  p.set('画一个流程图');
+  p.enter();
+  const sent = p.get();
+  const prefix = '画一个流程图\n\n' + begin + '\n';
+  assert.ok(sent.startsWith(prefix));
+  assert.equal(sent.slice(prefix.length, prefix.length + native.length), native);
+  const tail = sent.slice(prefix.length + native.length);
+  assert.match(tail, /^\n\n[^\n]*```dil[^\n]*\/\/ @intelligent-ui[^\n]*\n【\/IntelligentUI】$/);
+  assert.equal(sent.split(native).length, 2);
+  assert.ok(!sent.includes('按当前人数继续分析'));
+});
+
+for (const [url, editor, button] of sites) {
+  test('first click, Enter and restored thread at ' + url, async t => {
+    const html = '<main>' + editor + '<section>' + button + '</section></main>';
+    const p = page(t, 'https://' + url, html);
+    const send = p.doc.querySelector('section').firstElementChild;
+    let sent;
+    send.addEventListener('click', () => { sent = p.get(); p.set(''); });
+    p.set('费用怎么算');
+    send.click();
+    assert.ok(sent.startsWith('费用怎么算\n\n' + begin));
+    assert.ok(sent.endsWith(end));
+    await until(() => p.storage.size);
+    p.set('追问');
+    p.enter();
+    assert.equal(p.get(), '追问');
+    const other = page(t, 'https://' + url, html, p.storage);
+    other.set('刷新');
+    other.enter();
+    assert.equal(other.get(), '刷新');
+    assert.ok([...p.storage.values()].every(value => value === true));
+    assert.ok(!JSON.stringify([...p.storage]).includes('费用怎么算'));
+  });
+}
+
+test('send events coalesce, a newly assigned ID inherits only its own receipt', async t => {
+  const p = page(t, 'https://chat.deepseek.com/');
+  p.set('第一问');
+  p.enter();
+  p.doc.querySelector('button').click();
+  assert.equal(p.get().split(begin).length, 2);
+  const bubble = p.doc.createElement('div');
+  bubble.className = 'ds-message';
+  bubble.textContent = p.get();
+  p.doc.querySelector('main').append(bubble);
+  p.set('');
+  await until(() => p.doc.querySelector('[data-iui="prompt"]'));
+  assert.equal(bubble.style.display, 'none');
+  const folded = bubble.previousElementSibling.shadowRoot;
+  assert.equal(folded.querySelector('.question').textContent, '第一问');
+  folded.querySelector('button').click();
+  assert.equal(bubble.style.display, '');
+  p.w.history.replaceState({}, '', '/a/chat/s/first');
+  p.set('第二问');
+  p.enter();
+  assert.equal(p.get(), '第二问');
+  p.w.history.pushState({}, '', '/a/chat/s/other');
+  p.set('不同会话');
+  p.enter();
+  assert.ok(p.get().includes(begin));
+  bubble.remove();
+  p.w.history.back();
+  await until(() => p.w.location.pathname.endsWith('first'));
+  p.set('回到开始');
+  p.enter();
+  assert.equal(p.get(), '回到开始');
+  p.w.history.pushState({}, '', '/');
+  p.set('重新开始');
+  p.enter();
+  assert.ok(p.get().includes(begin));
+});
+
+test('other hosts need opt-in, support form submission and leave search inputs alone', async t => {
+  const p = page(t, 'https://bot.example/chat/123', basic + '<form role="search"><textarea id="search"></textarea><button>提交</button></form>');
+  p.set('私有对话');
+  p.enter();
+  await wait(100);
+  assert.equal(p.get(), '私有对话');
+  assert.equal(p.doc.querySelector('[data-iui]'), null);
+  p.toggle();
+  p.doc.querySelector('[role=search] button').click();
+  assert.equal(p.get(), '私有对话');
+  p.doc.querySelector('form').dispatchEvent(new p.w.Event('submit', { bubbles: true, cancelable: true }));
+  assert.ok(p.get().endsWith(end));
+  p.toggle();
+  assert.equal(p.get(), '私有对话');
+  assert.equal(p.doc.querySelector('[data-iui]'), null);
+});
+
+test('ignore IME, line breaks and non-send buttons, restore a rejected draft before retry', async t => {
+  const p = page(t, 'https://chatgpt.com/c/t', basic + '<button id="other" type="button">上传</button>');
+  p.set('中文');
+  p.enter({ shiftKey: true });
+  p.enter({ isComposing: true });
+  p.doc.querySelector('#other').click();
+  assert.equal(p.get(), '中文');
+  p.enter();
+  assert.ok(p.get().includes(begin));
+  await until(() => p.get() === '中文');
+  assert.equal(p.storage.size, 0);
+  p.enter();
+  assert.equal(p.get().split(begin).length, 2);
+});
+
+test('history marker prevents reinjection but an assistant quoting the prompt does not', t => {
+  for (const role of ['user', 'assistant']) {
+    const html = basic + '<div data-message-author-role="' + role + '">old' + begin + 'about DIL' + end + '</div>';
+    const p = page(t, 'https://chatgpt.com/c/test', html);
+    p.set('继续');
+    p.enter();
+    assert.equal(p.get().includes(begin), role !== 'user');
+  }
+});
+
+function addCode(p, source, language = 'dil', role = 'assistant') {
+  const outer = p.doc.createElement('article');
+  outer.dataset.messageAuthorRole = role;
+  const pre = p.doc.createElement('pre');
+  const code = p.doc.createElement('code');
+  if (language) code.className = 'language-' + language;
+  code.textContent = source;
+  pre.append(code);
+  outer.append(pre);
+  p.doc.querySelector('main').append(outer);
+  return { outer, pre, code };
+}
+const panel = p => p.doc.querySelector('[data-iui="render"]')?.shadowRoot;
+const sdk = p => panel(p)?.querySelector('[data-intelligent-ui]')?.shadowRoot;
+const root = p => sdk(p)?.querySelector('.dil-root');
+
+test('only DIL in replies is upgraded and the SDK retains its own color scheme and palette', async t => {
+  const p = page(t, 'https://chatgpt.com/c/ui');
+  const js = addCode(p, '<card>example</card>', 'js');
+  const user = addCode(p, '<card>user</card>', 'dil', 'user');
+  const ui = addCode(p, '<card><title>小计</title></card>');
+  await until(() => root(p)?.textContent.includes('小计'));
+  assert.equal(p.doc.querySelectorAll('[data-iui="render"]').length, 1);
+  assert.equal(js.pre.style.display, '');
+  assert.equal(user.pre.style.display, '');
+  assert.equal(ui.pre.style.display, 'none');
+  const original = root(p);
+  const assertNativeTheme = () => {
+    assert.doesNotMatch(root(p).style.cssText, /--dil-|color-scheme/);
+    assert.match(sdk(p).querySelector('style').textContent, /prefers-color-scheme:\s*dark/);
+    for (const host of p.doc.querySelectorAll('[data-iui]')) {
+      assert.doesNotMatch(host.shadowRoot.querySelector('style').textContent, /--dil-|#[0-9a-f]{3,8}\b/i);
+    }
+  };
+  assertNativeTheme();
+  panel(p).querySelector('button').click();
+  assert.equal(ui.pre.style.display, '');
+  panel(p).querySelector('button').click();
+  p.doc.documentElement.dataset.theme = 'dark';
+  ui.code.textContent += '<text>明细</text>';
+  await until(() => root(p)?.textContent.includes('明细'));
+  assert.equal(root(p), original);
+  assertNativeTheme();
+  p.toggle();
+  assert.equal(ui.pre.style.display, '');
+  assert.equal(root(p), undefined);
+  p.toggle();
+  await until(() => root(p)?.textContent.includes('小计'));
+  ui.outer.remove();
+  await until(() => !original.isConnected && !panel(p));
+});
+
+// jsdom does not run srcdoc frames. Bridge just the postMessage boundary to the
+// project's actual DIL Worker harness. The compiler and DOM renderer run from
+// the installable script, with no replacement SDK or model-generated HTML.
+function connectWorker(p) {
+  const frame = sdk(p).querySelector('iframe[data-dil-sandbox]');
+  assert.equal(frame.getAttribute('sandbox'), 'allow-scripts');
+  const send = data => {
+    const e = new p.w.Event('message');
+    Object.assign(e, { source: frame.contentWindow, data: { ...data, __dilFrame: true, protocolVersion: 1 } });
+    p.w.dispatchEvent(e);
+  };
+  const worker = createWorkerHarness(send);
+  const transport = {
+    postMessage(message) {
+      if (message.kind === 'createRunner') worker.createRunner(message.runnerId, message);
+      if (message.kind === 'setCompiledDil') worker.setCompiledDil(message);
+      if (message.kind === 'trigger') worker.trigger(message.fnId, message.args);
+    },
+  };
+  Object.defineProperty(frame, 'contentWindow', { value: transport });
+  send({ kind: 'ready' });
+}
+
+test('a signed reply preserves state while streaming and fills a follow-up without sending it', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/cost');
+  p.set('做一个计算器');
+  p.enter();
+  // A simulated answer belongs in this fixture, never in the injected prompt.
+  const example = `// @intelligent-ui
+{@body const [count,setCount] = DIL.useState(3)}
+<card>
+  <slider label="人数" min={1} max={50} value={count} onChange={setCount}/>
+  <title>合计 ¥{count * 29}</title>
+  <button onClick={()=>GenUI.issueNewTurn("按当前人数继续分析")}>继续分析</button>
+</card>`;
+  p.set('');
+  const block = addCode(p, example, '');
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  await until(() => root(p).textContent.includes('87'));
+  const slider = root(p).querySelector('input[type="range"]');
+  slider.value = '7';
+  slider.dispatchEvent(new p.w.Event('input', { bubbles: true }));
+  await until(() => root(p).textContent.includes('203'));
+  block.code.textContent += '\n<text>已生成</text>';
+  await until(() => root(p).textContent.includes('已生成') && root(p).getAttribute('aria-busy') === 'false');
+  assert.equal(root(p).querySelector('input'), slider);
+  assert.equal(slider.value, '7');
+  let submissions = 0;
+  p.doc.querySelector('form').addEventListener('submit', () => submissions++);
+  p.set('保留草稿');
+  root(p).querySelector('button').click();
+  await until(() => p.get().includes('"count":7'));
+  assert.equal(p.get(), '保留草稿\n\n按当前人数继续分析\n当前选择：{"count":7}');
+  assert.equal(submissions, 0);
+  p.enter();
+  assert.ok(!p.get().includes(begin));
+});
+
+test('a blocked sandbox restores the original code and never runs raw AppBlock HTML', async t => {
+  const p = page(t, 'https://claude.ai/chat/fallback');
+  const block = addCode(p, '{@body const [n,setN] = DIL.useState(1)}<text>{n}</text>');
+  await until(() => sdk(p)?.querySelector('iframe'));
+  const frame = sdk(p).querySelector('iframe');
+  const event = new p.w.Event('message');
+  Object.assign(event, { source: frame.contentWindow, data: { __dilFrame: true, kind: 'failure', stage: 'worker_create' } });
+  p.w.dispatchEvent(event);
+  assert.equal(block.pre.style.display, '');
+  assert.equal(panel(p).querySelector('.error').textContent, '交互环境不可用');
+  assert.ok(block.code.textContent.includes('DIL.useState'));
+  block.outer.remove();
+  addCode(p, '<AppBlock title="test" app_block_id="block"><script>window.bad=true</script></AppBlock>');
+  await until(() => sdk(p)?.querySelector('iframe') !== frame && sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  await until(() => root(p)?.getAttribute('aria-busy') === 'false');
+  assert.equal(sdk(p).querySelectorAll('iframe:not([data-dil-sandbox])').length, 0);
+  assert.equal(p.w.bad, undefined);
+});
+
+test('DeepSeek unlabelled send icon next to upload, and a code-block header without a language class', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/icon', `
+    <main>
+      <div class="ds-message"><div class="ds-markdown">
+        <div class="md-code-block">
+          <div class="md-code-block-banner"><span class="md-code-block-language">dil</span><button>复制</button></div>
+          <pre><code>&lt;card&gt;&lt;title&gt;测试卡片&lt;/title&gt;&lt;/card&gt;</code></pre>
+        </div>
+      </div></div>
+      <div><textarea id="chat-input"></textarea><div>
+        <div role="button" class="ds-icon-button"><span id="upload"></span></div>
+        <div role="button" class="ds-icon-button"><span id="send"></span></div>
+      </div></div>
+    </main>`);
+  const ordinary = addCode(p, '// @intelligent-ui\n<card>sample</card>', 'javascript');
+  p.set('问题');
+  p.doc.querySelector('#upload').click();
+  assert.equal(p.get(), '问题');
+  p.doc.querySelector('#send').click();
+  assert.ok(p.get().endsWith(end));
+  await until(() => root(p)?.textContent.includes('测试卡片'));
+  assert.equal(ordinary.pre.style.display, '');
+  assert.equal(p.doc.querySelector('.md-code-block').style.display, 'none');
+});
+
+test('generic chat: no editor class, hash ID assigned after send, another tab and a new conversation', async t => {
+  const html = '<main></main><div><textarea></textarea><button>发送</button></div>';
+  const origin = 'https://intranet.example';
+  const p = page(t, origin + '/#/chat/new', html);
+  p.toggle();
+  const parallel = page(t, origin + '/#/chat/123', html, p.storage);
+  p.set('简单问题');
+  p.doc.querySelector('button').click();
+  assert.ok(p.get().endsWith(end));
+  p.set('');
+  p.w.location.hash = '/chat/123';
+  await until(() => p.storage.size === 2);
+  parallel.set('另一个标签页');
+  parallel.enter();
+  assert.equal(parallel.get(), '另一个标签页');
+  p.w.location.hash = '/chat/456';
+  p.set('另一段对话');
+  p.enter();
+  assert.ok(p.get().endsWith(end));
+  p.w.location.hash = '/chat/new';
+  p.set('新对话');
+  p.enter();
+  assert.ok(p.get().endsWith(end));
+});
+
+test('a failed message must not suppress the next successful injection', async t => {
+  const p = page(t, 'https://chatgpt.com/c/failed');
+  p.set('请重试');
+  p.enter();
+  const bubble = p.doc.createElement('div');
+  bubble.dataset.messageAuthorRole = 'user';
+  bubble.textContent = p.get();
+  p.set('');
+  p.doc.querySelector('main').append(bubble);
+  await until(() => [...p.storage.values()].includes(true));
+  bubble.dataset.sendStatus = 'failed';
+  await until(() => [...p.storage.values()].includes(false));
+  p.set('再试一次');
+  p.enter();
+  assert.ok(p.get().endsWith(end));
+  bubble.dataset.sendStatus = 'sent';
+  bubble.textContent = p.get();
+  p.set('');
+  await until(() => [...p.storage.values()].includes(true));
+  p.set('已成功');
+  p.enter();
+  assert.equal(p.get(), '已成功');
+});
+
+test('rich text cancellation preserves formatted draft, input limit never truncates the prompt', t => {
+  const p = page(t, 'https://claude.ai/chat/draft', '<div class="ProseMirror" contenteditable="true"><p><b>保留</b></p></div>');
+  p.enter();
+  assert.ok(p.get().endsWith(end));
+  p.toggle();
+  assert.equal(p.get(), '保留');
+  assert.equal(p.editor.querySelector('b').textContent, '保留');
+  const short = page(t, 'https://chat.deepseek.com/', '<textarea id="chat-input" maxlength="50"></textarea>');
+  short.set('问题');
+  short.enter();
+  assert.equal(short.get(), '问题');
+});
+
+for (const type of ['click', 'keydown']) {
+  test('async rich editor sees the updated prompt exactly once via ' + type, async t => {
+    const p = page(t, 'https://www.kimi.com/chat/async',
+      '<main><div data-lexical-editor="true" contenteditable="true"></div><button class="send-button">发送</button></main>');
+    p.set('原始问题');
+    let state = p.get();
+    const sent = [];
+    const target = type === 'keydown' ? p.editor : p.doc.querySelector('button');
+    p.editor.addEventListener('input', () => queueMicrotask(() => { state = p.get(); }));
+    target.addEventListener(type, () => { sent.push(state); p.set(''); });
+    if (type === 'keydown') p.enter(); else target.click();
+    await until(() => p.storage.size);
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].startsWith('原始问题\n\n' + begin));
+    assert.ok(sent[0].endsWith(end));
+    p.set('下一问');
+    state = p.get();
+    if (type === 'keydown') p.enter(); else target.click();
+    assert.deepEqual(sent.slice(1), ['下一问']);
+  });
+}
+
+test('history renders the mortgage reply with nested declarations, text attributes, chart and annual rows', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/mortgage');
+  const source = `// @intelligent-ui
+<column gap={5}>
+  <title size="xl" text="房贷计算器：等额本金 vs 等额本息" />
+  {@body const [loanAmount, setLoanAmount] = DIL.useState(1000000)}
+  {@body const [annualRate, setAnnualRate] = DIL.useState(3.85)}
+  {@body const [years, setYears] = DIL.useState(30)}
+  {@body const n = years * 12}
+  {@body const r = annualRate / 100 / 12}
+  {@body const equalPayment = r === 0 ? loanAmount / n : loanAmount * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1)}
+  {@body const yearlySchedule = DIL.useMemo(() => {
+    const rows = [];
+    for (let y = 1; y <= years; y++) rows.push({year:y, payment:Math.round(equalPayment) * 12});
+    return rows;
+  }, [years, equalPayment])}
+  {@body const fmt = v => "¥" + Math.round(v).toLocaleString("zh-CN")}
+  <card>
+    <label text="贷款金额" />
+    <text text={fmt(loanAmount)} bold />
+    <slider min={100000} max={10000000} step={50000} value={loanAmount} onChange={setLoanAmount} />
+    <slider min={0} max={10} step={0.05} value={annualRate} onChange={setAnnualRate} />
+    <slider min={1} max={40} step={1} value={years} onChange={setYears} />
+    <button onClick={() => { setLoanAmount(2000000); setAnnualRate(4.2); setYears(25); }}>改善</button>
+  </card>
+  <caption text="每月月供" />
+  <title size="lg" text={fmt(equalPayment)} />
+  <badge text="月供固定" />
+  <Chart content={{chartType:"bar", xKey:"year", series:[{dataKey:"payment"}], data:yearlySchedule}} />
+  <table>{#each yearlySchedule as row}
+    <table-row><table-cell><text text={"第 " + row.year + " 年"} /></table-cell></table-row>
+  {/each}</table>
+</column>`;
+  const block = addCode(p, source);
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  const values = () => [...root(p).querySelectorAll('input[type=range]')].map(el => el.value);
+  const rows = () => root(p).querySelectorAll('[role=row]');
+  await until(() => root(p).getAttribute('aria-busy') === 'false');
+  assert.equal(root(p).querySelector('.dil-title-xl').textContent, '房贷计算器：等额本金 vs 等额本息');
+  assert.equal(root(p).querySelector('.dil-label').textContent, '贷款金额');
+  assert.equal(root(p).querySelector('.dil-caption').textContent, '每月月供');
+  assert.equal(root(p).querySelector('.dil-badge').textContent, '月供固定');
+  assert.equal(root(p).querySelector('.dil-title-lg').textContent, '¥4,688');
+  assert.deepEqual(values(), ['1000000', '3.85', '30']);
+  assert.ok(root(p).querySelector('svg'));
+  assert.equal(rows().length, 30);
+  assert.equal(rows()[29].textContent, '第 30 年');
+  root(p).querySelector('.dil-button').click();
+  await until(() => rows().length === 25);
+  assert.deepEqual(values(), ['2000000', '4.2', '25']);
+  assert.equal(root(p).querySelector('.dil-title-lg').textContent, '¥10,779');
+  panel(p).querySelector('button').click();
+  assert.equal(block.pre.style.display, '');
+  assert.equal(block.code.textContent, source);
+  panel(p).querySelector('button').click();
+  assert.equal(rows().length, 25);
+  assert.equal(p.get(), '');
+  assert.equal(p.storage.size, 0);
+});
+
+test('nested declarations retain source order and live slider state while the reply streams', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/streamed');
+  const prefix = `{@body const initial = 7}
+<column>
+  <card>
+    {@body const [qty,setQty] = DIL.useState(initial)}
+    <slider min={1} max={20} value={qty} onChange={setQty}/>
+    <title text={qty > 1 ? "件数 " + qty : "单件"} size="sm" />
+  </card>
+  {@body const rows = DIL.useMemo(() => {
+    const row = { price: 3, qty };`;
+  const block = addCode(p, prefix);
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  await until(() => root(p).textContent.includes('件数 7'));
+  const slider = root(p).querySelector('input');
+  slider.value = '9';
+  slider.dispatchEvent(new p.w.Event('input', { bubbles: true }));
+  await until(() => root(p).textContent.includes('件数 9'));
+  block.code.textContent += `
+    return [row];
+  }, [qty])}
+  {#each rows as row}<text text={row.price * row.qty} />{/each}
+</column>`;
+  await until(() => root(p).getAttribute('aria-busy') === 'false' && root(p).textContent.includes('27'));
+  assert.equal(root(p).querySelector('input'), slider);
+  assert.equal(slider.value, '9');
+  assert.equal(panel(p).querySelector('.error').textContent, '');
+});
+
+test('text conversion respects literal examples, existing children, branches and loop scope', async t => {
+  const p = page(t, 'https://chatgpt.com/c/scopes');
+  addCode(p, `<column>
+    {@body const flag = "外层"}
+    <title text="忽略">保留原文</title>
+    <caption text="{flag} <button>示例</button>"/>
+    <code><text text="示例"/>{@body const flag = 5}</code>
+    {#if false}<card>{@body const flag = "条件内"}</card>{:else}<badge text={flag}/>{/if}
+    {#each [1,2] as item}<column>{@body const flag = item}<label text={flag + item}/></column>{/each}
+  </column>`);
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  await until(() => root(p).querySelector('.dil-badge'));
+  assert.equal(root(p).querySelector('.dil-title').textContent, '保留原文');
+  assert.equal(root(p).querySelector('.dil-caption').textContent, '{flag} <button>示例</button>');
+  assert.equal(root(p).querySelector('button'), null);
+  assert.equal(root(p).querySelector('.dil-code').textContent, '<text text="示例"/>{@body const flag = 5}');
+  assert.equal(root(p).querySelector('.dil-badge').textContent, '外层');
+  assert.deepEqual([...root(p).querySelectorAll('.dil-label')].map(label => label.textContent), ['2', '4']);
+});
+
+test('diagnostic positions include the signature line, preserve working siblings and clear on recovery', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/diagnostics');
+  const block = addCode(p, '// @intelligent-ui\n<card>\n<title text={privateName + }/><badge text="可用"/>\n</card>');
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  const error = () => panel(p).querySelector('.error').textContent;
+  await until(() => error().includes('语法错误'));
+  assert.match(error(), /第 3 行，第 13 列/);
+  assert.doesNotMatch(error(), /privateName/);
+  assert.equal(root(p).querySelector('.dil-badge').textContent, '可用');
+  assert.equal(block.pre.style.display, 'none');
+  block.code.textContent = '// @intelligent-ui\n<card><title text={missing.key}/></card>';
+  await until(() => error().includes('计算失败'));
+  assert.match(error(), /第 2 行，第 19 列/);
+  block.code.textContent = '// @intelligent-ui\n<card><title text="恢复"/></card>';
+  await until(() => root(p).textContent.includes('恢复'));
+  assert.equal(error(), '');
+});

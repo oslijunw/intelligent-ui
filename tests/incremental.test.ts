@@ -24,6 +24,8 @@ const second = '<card key="b"><button onClick={()=>setN(n+1)}>next</button><text
 describe('message-local incremental compilation and conservative execution reuse', () => {
   it.each([
     first + markdown + second,
+    '<column><card>{@body const [n,setN]=DIL.useState(7)}<slider value={n} onChange={setN}/><title text={n}/></card></column>',
+    '<row>{#each [1,2] as item}{@body const price = item * 2}<text text={price}/>{/each}</row>',
     '<card><text>A</text></card>\n```dil\n<card>{bad}</card>\n```\n\\{literal}\n<text>B</text>',
     '<svg><g><text x="2">图</text></g></svg>\n<card>{#if true}<text>ok</text>{/if}</card>',
     '<card><text>A</card>\n<text>{missing.deep}</text>\n{@body const missing={deep:2}}',

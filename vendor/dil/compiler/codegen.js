@@ -13,7 +13,8 @@
  * behaviour, far less machinery.
  */
 const { SHIMS, kindOf, resolutionId } = require('./components');
-const { isExpression } = require('./validate');
+const { isExpression, isStatement } = require('./validate');
+const { rewriteStatement } = require('./statements');
 const { parseExpressionAt } = require('acorn');
 const { dependenciesOf } = require('./dependencies');
 
@@ -43,9 +44,9 @@ function hoistable(expr) {
 function createGenerator(site = () => 'undefined', options = {}) {
   const invalid = []; // { code, pos } — fragments replaced because they do not parse
   /** The expression itself, or `fallback` if it is not valid JavaScript. */
-  const expr = (code, pos, fallback = 'undefined') => {
+  const expr = (code, pos, fallback = 'undefined', stage = 'expression') => {
     if (isExpression(code)) return code;
-    invalid.push({ code: 'invalid_expression', action: 'replaced', pos, snippet: code.slice(0, 80) });
+    invalid.push({ code: 'invalid_expression', action: 'replaced', stage, pos });
     return fallback;
   };
   const constants = {};
@@ -120,8 +121,8 @@ function createGenerator(site = () => 'undefined', options = {}) {
         return genIf(node);
       case 'each': {
         // the list is guarded too: a missing array must not take the tree down
-        const body = genBranch(node.body);
-        const list = expr(node.list, node.pos, '[]');
+        const body = genBranch(node);
+        const list = expr(node.list, node.pos, '[]', 'iteration');
         if (!validEachBinding(node.item.trim())) {
           invalid.push({ code: 'invalid_each_binding', action: 'dropped', pos: node.pos });
           return 'null';
@@ -141,17 +142,28 @@ function createGenerator(site = () => 'undefined', options = {}) {
     let out = 'null';
     for (let i = node.branches.length - 1; i >= 0; i--) {
       const b = node.branches[i];
-      const body = genBranch(b.body);
-      out = b.cond == null ? body : `(__dilSafe(()=>(${expr(b.cond, node.pos, 'false')}),false,${site(node.pos, 'condition')}))?${body}:${out}`;
+      const body = genBranch(b);
+      out = b.cond == null ? body : `(__dilSafe(()=>(${expr(b.cond, node.pos, 'false', 'condition')}),false,${site(node.pos, 'condition')}))?${body}:${out}`;
     }
     return out;
   };
 
-  const genBranch = (nodes) => {
-    const kids = nodes.map(gen).filter(Boolean);
+  const genBranch = ({ body, statements }) => {
+    // A local can shadow a memoized document binding. Generate the subtree
+    // in its own scope and evaluate it only for the selected branch/row.
+    if (statements) memoDepth++;
+    const kids = body.map(gen).filter(Boolean);
+    if (statements) memoDepth--;
     if (!kids.length) return 'null';
-    if (kids.length === 1) return kids[0];
-    return `__dil.jsx(__dil.Fragment,null,${kids.join(',')})`;
+    const tree = kids.length === 1 ? kids[0] : `__dil.jsx(__dil.Fragment,null,${kids.join(',')})`;
+    if (!statements) return tree;
+    const locals = statements.map(({ code, pos }) => rewriteStatement(code, site(pos, 'statement')) + ';').join('\n');
+    const pos = statements[0].pos;
+    if (!isStatement(locals)) {
+      invalid.push({ code: 'invalid_statement', action: 'dropped', stage: 'statement', pos });
+      return tree;
+    }
+    return `__dilSafe(()=>{\n${locals}\nreturn ${tree};\n},null,${site(pos, 'statement')})`;
   };
 
   /** Can evaluating this attribute throw? JSON literals (`{3}`, `{true}`, `{[…]}`) cannot. */
@@ -222,7 +234,7 @@ function createGenerator(site = () => 'undefined', options = {}) {
   return {
     generate(nodes) {
       return {
-        tree: genBranch(nodes),
+        tree: genBranch({ body: nodes }),
         constants,
         components: [...components],
         shimSources: [...shims].map((name) => SHIMS[name].source),
