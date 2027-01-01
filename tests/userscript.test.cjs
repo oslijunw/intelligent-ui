@@ -82,6 +82,7 @@ for (const [url, editor, button] of sites) {
     send.addEventListener('click', () => { sent = p.get(); p.set(''); });
     p.set('费用怎么算');
     send.click();
+    await until(() => sent !== undefined);
     assert.ok(sent.startsWith('费用怎么算\n\n' + begin));
     assert.ok(sent.endsWith(end));
     await until(() => p.storage.size);
@@ -338,6 +339,93 @@ test('DeepSeek unlabelled send icon next to upload, and a code-block header with
   assert.equal(p.doc.querySelector('.md-code-block').style.display, 'none');
 });
 
+test('DeepSeek streams before the markdown wrapper arrives and preserves the live view across pre replacements', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/rerender', `
+    <main><div class="ds-message" data-streaming="true">
+      <div class="ds-assistant-message-main-content"><pre><code></code></pre></div>
+    </div></main>`);
+  const reply = p.doc.querySelector('.ds-assistant-message-main-content');
+  const original = reply.querySelector('pre');
+  const prefix = `// @intelligent-ui
+<column gap={3}>
+  <title size="lg">火星基地能源调度 · 精简版</title>
+  {@body const [solarCap,setSolarCap] = DIL.useState(300)}
+  <slider min={100} max={1000} value={solarCap} onChange={setSolarCap}/>
+  <text>{solarCap} kW</text>`;
+  original.firstChild.textContent = prefix;
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  await until(() => root(p)?.textContent.includes('300 kW'));
+  const view = root(p);
+  const slider = view.querySelector('input');
+  slider.value = '600';
+  slider.dispatchEvent(new p.w.Event('input', {bubbles: true}));
+  await until(() => view.textContent.includes('600 kW'));
+  assert.equal(view.getAttribute('aria-busy'), 'true');
+  reply.classList.add('ds-markdown');
+  const next = p.doc.createElement('div');
+  next.className = 'md-code-block-code';
+  next.textContent = prefix + '\n<text>新增结果</text>\n</column>';
+  original.replaceWith(next);
+  await until(() => root(p)?.textContent.includes('新增结果'));
+  assert.equal(root(p), view);
+  assert.equal(root(p).querySelector('input'), slider);
+  assert.equal(slider.value, '600');
+  assert.equal(original.style.display, '');
+  assert.equal(next.style.display, 'none');
+  reply.classList.remove('ds-markdown');
+  reply.parentElement.dataset.streaming = 'false';
+  await until(() => view.getAttribute('aria-busy') === 'false');
+  assert.equal(p.doc.querySelectorAll('[data-iui="render"]').length, 1);
+  assert.match(view.textContent, /600 kW/);
+  panel(p).querySelector('button').click();
+  assert.equal(next.style.display, '');
+});
+
+test('DeepSeek accepts decorated DIL lines, skips user messages, thinking and unrelated code', async t => {
+  const signed = '// @intelligent-ui\n&lt;title&gt;跳过&lt;/title&gt;';
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/roles', `
+    <main>
+      <div class="ds-message"><pre data-lang="dil">${signed}</pre></div>
+      <div class="ds-user-message"><div class="ds-markdown"><pre>${signed}</pre></div></div>
+      <div data-testid="ds-message" data-message-author-role="assistant">
+        <div class="ds-think-content"><pre>${signed}</pre></div>
+        <div class="md-code-block"><span class="md-code-block-language">html</span><pre>${signed}</pre></div>
+        <pre><code class="language-javascript">${signed}</code></pre>
+        <pre>// @intelligent-ui-example\n&lt;title&gt;错误标记&lt;/title&gt;</pre>
+        <pre><code>&lt;!DOCTYPE html&gt;&lt;html&gt;网页&lt;/html&gt;</code></pre>
+        <div class="md-code-block-code"><span class="line"><span class="line-number">1</span>\u200b// @intelligent-ui</span><span class="line"><span class="line-number">2</span>&lt;title&gt;可见标题&lt;/title&gt;</span></div>
+        <div data-lang="DIL">&lt;title&gt;语言标记&lt;/title&gt;</div>
+      </div>
+    </main>`);
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  await until(() => root(p)?.textContent.includes('可见标题'));
+  assert.equal(p.doc.querySelectorAll('[data-iui="render"]').length, 2);
+  assert.equal(p.doc.querySelector('[data-lang="DIL"]').style.display, 'none');
+  assert.equal(p.doc.querySelectorAll('pre[style]').length, 0);
+  assert.doesNotMatch(root(p).textContent, /跳过|错误标记|@intelligent-ui/);
+});
+
+test('one view per nested DIL block, including native DeepSeek code toolbars without a role', async t => {
+  const block = `<div class="md-code-block">
+    <div class="md-code-block-banner"><span class="md-code-block-language">dil</span><button>复制</button></div>
+    <pre><code>// @intelligent-ui\n&lt;card&gt;基地&lt;/card&gt;</code></pre></div>`;
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/blocks', `
+    <main>
+      <div class="ds-message">${block}</div>
+      <div class="ds-message" data-role="user">${block}</div>
+      <div class="ds-message"><div class="ds-markdown">回复</div><div data-language="dil">
+        <pre><code>// @intelligent-ui\n&lt;card&gt;第二段&lt;/card&gt;</code></pre></div></div>
+    </main>`);
+  await until(() => root(p)?.textContent.includes('基地'));
+  assert.equal(p.doc.querySelectorAll('[data-iui="render"]').length, 2);
+  assert.equal(p.doc.querySelector('[data-role="user"] [data-iui]'), null);
+  assert.equal(p.doc.querySelector('[data-language="dil"] [data-iui]'), null);
+  panel(p).querySelector('button').click();
+  assert.equal(p.doc.querySelector('.md-code-block').style.display, '');
+});
+
 test('generic chat: no editor class, hash ID assigned after send, another tab and a new conversation', async t => {
   const html = '<main></main><div><textarea></textarea><button>发送</button></div>';
   const origin = 'https://intranet.example';
@@ -398,6 +486,164 @@ test('rich text cancellation preserves formatted draft, input limit never trunca
   short.set('问题');
   short.enter();
   assert.equal(short.get(), '问题');
+  assert.match(short.doc.querySelector('[data-iui="notice"]').shadowRoot.textContent, /输入长度限制/);
+  assert.equal(short.storage.size, 0);
+  short.editor.removeAttribute('maxlength');
+  short.enter();
+  assert.ok(short.get().endsWith(end));
+});
+
+test('a TXT-only first send uses the same turn, keeps the attachment and folds just the prompt', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/file', `
+    <main></main><form>
+      <div class="preview"><span>请为我构建一个可…</span><span>TXT</span><span>5.77 KB</span></div>
+      <textarea id="chat-input"></textarea><button type="button" data-testid="send-button">发送</button>
+    </form>`);
+  const card = p.doc.querySelector('.preview');
+  const sent = [];
+  p.doc.querySelector('button').addEventListener('click', () => {
+    sent.push(p.get());
+    const bubble = p.doc.createElement('div');
+    bubble.className = 'ds-message';
+    const message = p.doc.createElement('div');
+    message.textContent = p.get();
+    bubble.append(card, message);
+    p.doc.querySelector('main').append(bubble);
+    p.set('');
+  });
+  p.doc.querySelector('button').click();
+  await until(() => p.doc.querySelector('[data-iui="prompt"]'));
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].startsWith(begin + '\n') && sent[0].endsWith(end));
+  assert.ok(sent[0].length > 16000);
+  assert.equal(card.textContent, '请为我构建一个可…TXT5.77 KB');
+  assert.equal(card.closest('[style*="display: none"]'), null);
+  assert.equal(p.doc.querySelector('[data-iui="prompt"]').shadowRoot.querySelector('.question').textContent, '');
+  p.set('接着说');
+  p.enter();
+  assert.equal(p.get(), '接着说');
+});
+
+test('only current files count, upload controls, other forms, hidden previews and history do not', t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/empty', `
+    <main><div class="ds-message"><div data-testid="attachment">历史 TXT 5.77 KB</div></div></main>
+    <form><div class="file-preview">旧文件.txt</div></form>
+    <form><textarea id="chat-input"></textarea>
+      <input type="file" hidden><button type="button" aria-label="上传附件">TXT 10MB</button>
+      <div hidden><div data-testid="attachment">旧文件 TXT 2 KB</div></div>
+      <div data-status="failed" class="file-preview">失败 TXT 3KB</div>
+      <button type="button" data-testid="send-button">发送</button>
+    </form>`);
+  p.set('\u200b');
+  p.enter();
+  p.doc.querySelector('[data-testid="send-button"]').click();
+  assert.equal(p.get(), '\u200b');
+  p.set('');
+  const input = p.doc.querySelector('[type="file"]');
+  Object.defineProperty(input, 'files', {value: {length: 1, get 0() { throw Error('file data accessed'); }}});
+  p.enter({shiftKey: true});
+  assert.equal(p.get(), '');
+  p.enter();
+  assert.ok(p.get().startsWith(begin));
+  p.toggle();
+  assert.equal(p.get(), '');
+});
+
+for (const type of ['click', 'keydown', 'submit']) {
+  test('Doubao waits for a nested controlled editor, then submits once via ' + type, async t => {
+    const p = page(t, 'https://doubao.com/chat/123', `
+      <main></main><form><div data-testid="chat_input_input"><div contenteditable="true"></div>
+        <div style="display:none"><textarea></textarea></div></div>
+        <section><button type="submit" data-testid="chat_input_send_button"><span>发送</span></button></section>
+      </form><textarea aria-label="其他消息"></textarea>`);
+    const target = type === 'click' ? p.doc.querySelector('button') : type === 'keydown' ? p.editor : p.doc.querySelector('form');
+    const sent = [];
+    let state = '火星基地';
+    p.set(state);
+    p.editor.addEventListener('input', () => {
+      const draft = p.get();
+      queueMicrotask(() => { state = draft; });
+    });
+    target.addEventListener(type, e => {
+      e.preventDefault();
+      sent.push(state);
+      p.set('');
+    });
+    if (type === 'click') p.doc.querySelector('span').click();
+    else if (type === 'keydown') p.enter();
+    else target.requestSubmit();
+    p.enter();
+    await until(() => p.storage.size);
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].startsWith('火星基地\n\n' + begin));
+    assert.ok(sent[0].endsWith(end));
+    p.set('继续');
+    p.enter();
+    assert.ok(!p.get().includes(begin));
+  });
+}
+
+test('Doubao never replays an attachment send after removal, or a draft after editing', async t => {
+  const p = page(t, 'https://www.doubao.com/chat/d', `
+    <form><div data-testid="attachment">模拟.txt</div>
+      <textarea data-testid="chat_input_input"></textarea><button type="button" id="flow-end-msg-send">发送</button>
+    </form>`);
+  const button = p.doc.querySelector('button');
+  const sent = [];
+  button.onclick = () => sent.push(p.get());
+  button.click();
+  assert.ok(p.get().startsWith(begin));
+  p.doc.querySelector('[data-testid="attachment"]').remove();
+  await until(() => p.get() === '');
+  assert.deepEqual(sent, []);
+  p.set('旧草稿');
+  button.click();
+  p.set('新草稿');
+  await wait(100);
+  assert.equal(p.get(), '新草稿');
+  assert.deepEqual(sent, []);
+  assert.equal(p.storage.size, 0);
+  button.click();
+  await until(() => sent.length);
+  assert.ok(sent[0].startsWith('新草稿\n\n' + begin));
+});
+
+test('a stale site send containing only the original text is not recorded as injected', async t => {
+  const p = page(t, 'https://doubao.com/chat/stale', `
+    <main></main><form><textarea data-testid="chat_input_input"></textarea></form>`);
+  p.set('模拟器');
+  p.editor.addEventListener('keydown', () => {
+    p.set('');
+    p.doc.querySelector('main').innerHTML = '<div data-testid="send_message"><div>模拟器</div><button>复制</button></div>';
+  }, {once:true});
+  p.enter();
+  await until(() => p.doc.querySelector('[data-iui="notice"]'));
+  assert.equal(p.storage.size, 0);
+  p.set('重试');
+  p.enter();
+  assert.ok(p.get().startsWith('重试\n\n' + begin));
+});
+
+test('a deferred send is cancelled on navigation, and a truncated insert remains retryable', async t => {
+  const p = page(t, 'https://doubao.com/chat/first', `
+    <form><textarea data-testid="chat_input_input"></textarea><button type="button" id="flow-end-msg-send">发送</button></form>`);
+  const button = p.doc.querySelector('button');
+  const sent = [];
+  button.onclick = () => sent.push(p.get());
+  p.set('原文');
+  button.click();
+  p.w.history.pushState({}, '', '/chat/other');
+  await until(() => p.get() === '原文');
+  assert.equal(p.storage.size, 0);
+  button.click();
+  p.set(p.get().slice(0, 400));
+  await until(() => p.get() === '原文');
+  assert.deepEqual(sent, []);
+  assert.equal(p.storage.size, 0);
+  button.click();
+  await until(() => sent.length);
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].startsWith('原文\n\n' + begin) && sent[0].endsWith(end));
 });
 
 for (const type of ['click', 'keydown']) {

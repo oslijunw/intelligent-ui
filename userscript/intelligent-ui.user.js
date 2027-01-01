@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Intelligent UI · 对话增强
 // @namespace    agentkit.intelligent-ui
-// @version      1.0.4
+// @version      1.0.5
 // @description  每个对话首次发送时附加 DIL 展示偏好，在回答中呈现交互组件。其他网站可通过菜单启用。
 // @match        https://*/*
 // @match        http://*/*
@@ -50,8 +50,9 @@ var plugin = (() => {
       editor: '#chat-input,textarea[placeholder*="DeepSeek" i],textarea.ds-scroll-area',
       send: '[data-testid="send-button"],.ds-icon-button--primary,.ds-button--primary',
       iconGroup: '.ds-button[role="button"],.ds-icon-button[role="button"]',
-      user: '.ds-message:not(:has(.ds-markdown)),[data-testid="ds-message"]:not(:has(.ds-markdown))',
-      answer: ".ds-assistant-message-main-content,.ds-markdown",
+      user: '.ds-user-message,[data-testid="ds-user-message"]',
+      message: '.ds-message,[data-testid="ds-message"]',
+      answer: '.ds-assistant-message-main-content,.ds-assistant-message,[data-testid="ds-assistant-message"],.ds-markdown',
       conversation: /\/(?:a\/)?chat\/s\/([^/]+)/
     },
     {
@@ -81,7 +82,8 @@ var plugin = (() => {
     {
       hosts: ["www.doubao.com", "doubao.com"],
       editor: '[data-testid="chat_input_input"],#flow-end-msg-send-input,textarea.semi-input-textarea',
-      send: '#flow-end-msg-send,[data-testid="chat_input_send_button"]',
+      send: '#flow-end-msg-send,[data-testid="chat_input_send_button"],[data-testid="chat_input_send_btn"]',
+      deferInput: true,
       user: '[data-testid="send_message"]',
       answer: '[data-testid="receive_message"],.flow-markdown-body',
       conversation: /\/chat\/([^/]+)/
@@ -144,6 +146,29 @@ var plugin = (() => {
   var labelledSend = /^(?:发送(?:消息|提问|问题)?|提交|send(?: message| prompt)?|submit(?: query)?|ask)(?:$|\s*[(（]|[ ⌘↵])/i;
   var validId = (value) => value && !/^(?:new|create|chat|home|index|0|alltoolsdetail)$/i.test(value);
   var buttonLabel = (button) => (button.getAttribute("aria-label") || button.title || button.textContent || "").trim();
+  var composerRoot = 'form,[data-chat-input],.chat-input,.composer,[data-testid="composer"],[data-testid="chat_input"]';
+  var fileCard = '[data-attachment-id],[data-file-id],[data-testid="attachment"],[data-testid="file-preview"],[data-testid="file-item"],[data-testid="chat_input_file_item"],.attachment-item,.attachment-preview,.attachment-chip,.file-preview,.ds-file,[aria-label*="移除附件"],[aria-label*="删除附件"],[aria-label*="移除文件"],[aria-label*="删除文件"],[aria-label^="Remove attachment" i],[aria-label^="Remove file" i]';
+  var failedFile = '[data-upload-status="failed"],[data-upload-status="error"],[data-status="failed"],[data-status="error"]';
+  var unavailableFile = failedFile + ',[hidden],[aria-hidden="true"],[data-iui],nav,aside,[role="dialog"],[role="tooltip"]';
+  function hasFile(root, editor) {
+    for (const input of root.querySelectorAll('input[type="file"]')) {
+      if (input.files?.length && !input.disabled && !input.closest(failedFile + ',[data-iui],nav,aside,[role="dialog"]')) return true;
+    }
+    for (const el of root.querySelectorAll(fileCard + ",div,span,li")) {
+      if (el === editor || el.contains(editor) || el.closest(unavailableFile)) continue;
+      if (el.matches('button,[role="button"]') && /上传|upload|attach files/i.test(buttonLabel(el))) continue;
+      if (!el.matches(fileCard)) {
+        const label = el.textContent.trim();
+        if (label.length > 300 || !/(?:txt|md|csv|pdf|json|docx?|xlsx?|pptx?)\s*(?:[·|,，-]\s*)?\d+(?:\.\d+)?\s*(?:[kmgt]i?)?b(?:\s*×)?$/i.test(label) || el.closest('button,label,[role="button"]') || el.querySelector(unavailableFile + ',label,input[type="file"]') || /上传|支持格式|upload|maximum|上限/i.test(label)) continue;
+      }
+      if (el.closest('textarea,[contenteditable="true"]') && !el.closest('[contenteditable="false"]')) continue;
+      if (getComputedStyle(el).visibility === "hidden") continue;
+      let node = el;
+      while (node && node !== root && getComputedStyle(node).display !== "none") node = node.parentElement;
+      if (node === root) return true;
+    }
+    return false;
+  }
   function route(site) {
     const url = new URL(location.href);
     const parts = url.hash.match(/^#!?(\/[^?]*)(?:\?(.*))?$/);
@@ -161,23 +186,51 @@ var plugin = (() => {
   }
   function adapter() {
     const site = sites.find((row) => row.hosts.includes(location.hostname));
-    const user = [site?.user, genericUser].filter(Boolean).join(",");
+    const explicitUser = [site?.user, genericUser].filter(Boolean).join(",");
+    const user = [site?.message, explicitUser].filter(Boolean).join(",");
     const answer = [site?.answer, genericAnswer].filter(Boolean).join(",");
     const send = [site?.send, sendSelector].filter(Boolean).join(",");
+    function userContent(node) {
+      if (node.closest(explicitUser)) return true;
+      const message = site?.message && node.closest(site.message);
+      if (!message || node.closest(answer) || message.querySelector(answer)) return false;
+      const block = node.closest(".md-code-block,.ds-code-block");
+      return !block?.querySelector(".md-code-block-banner,.md-code-block-language");
+    }
+    function hasAttachment(editor) {
+      let root;
+      const controls = [send, site?.iconGroup].filter(Boolean).join(",");
+      for (let node = editor.parentElement, n = 0; node && node !== document.body && n < 8; node = node.parentElement, n++) {
+        if (node.matches('nav,aside,article,[role="log"]') || node.querySelector(user + "," + answer + ',form,[data-message-id],[data-msg-id],[role="log"],.chat-message,.message')) break;
+        if (node.matches(composerRoot)) {
+          root = node;
+          break;
+        }
+        if (node.querySelector(controls) || [...node.querySelectorAll(buttonSelector)].some((b) => labelledSend.test(buttonLabel(b)))) root = node;
+        if (node.matches('main,[role="main"]')) break;
+      }
+      return Boolean(root && hasFile(root, editor));
+    }
+    function deferInput(editor) {
+      return site?.deferInput || !editor.matches("textarea");
+    }
     function usable(node) {
       if (!node.matches(editable) || node.matches(':disabled,[readonly],[aria-disabled="true"],[aria-readonly="true"]') || node.closest(excluded + "," + user + "," + answer)) return false;
       const label = [node.id, node.getAttribute("placeholder"), node.getAttribute("aria-label"), node.getAttribute("data-placeholder")].join(" ");
       if (/\b(comment|feedback|rename|filter|title)\b|搜索历史|搜索对话|反馈|评论|重命名/i.test(label)) return false;
-      if (!(site && node.matches(site.editor)) && /\bsearch\b|搜索/i.test(label)) return false;
-      const style = getComputedStyle(node);
-      return style.display !== "none" && style.visibility !== "hidden";
+      if (!(site && node.closest(site.editor)) && /\bsearch\b|搜索/i.test(label)) return false;
+      if (getComputedStyle(node).visibility === "hidden") return false;
+      for (let parent = node; parent && parent !== document.body; parent = parent.parentElement) {
+        if (getComputedStyle(parent).display === "none") return false;
+      }
+      return true;
     }
     function composer() {
-      if (site) {
-        const primary = [...document.querySelectorAll(site.editor)].filter(usable).at(-1);
-        if (primary) return primary;
-      }
       const candidates = [...document.querySelectorAll(editable)].filter(usable);
+      if (site) {
+        const primary = candidates.filter((node) => node.closest(site.editor));
+        if (primary.length) return primary.find((node) => node.contains(document.activeElement)) || primary.at(-1);
+      }
       return candidates.reverse().find((node) => {
         const label = [
           node.id,
@@ -193,7 +246,7 @@ var plugin = (() => {
       const button = target.closest(send + "," + buttonSelector);
       if (!button || button.closest('[data-iui],[aria-disabled="true"],:disabled,nav,aside,' + user + "," + answer)) return false;
       const label = buttonLabel(button);
-      if (/stop|cancel|停止|取消|录音|voice|dictat|上传|附件|attach/i.test(label) || /stop/.test(button.dataset.testid || "") || button.matches('.stop,.disabled,[class*="--disabled"]')) return false;
+      if (/stop|cancel|停止|取消|录音|voice|dictat|上传|附件|attach|移除|删除|remove file/i.test(label) || target.closest(fileCard) || /stop/.test(button.dataset.testid || "") || button.matches('.stop,.disabled,[class*="--disabled"]')) return false;
       const form = editor.closest("form");
       if (form && button.closest("form") && button.closest("form") !== form) return false;
       if (button.closest('[role="search"],[role="dialog"]')) return false;
@@ -225,7 +278,7 @@ var plugin = (() => {
       const stop = document.querySelector('[data-testid="stop-button"],[data-testid="stop-generation"],[data-testid="chat_input_stop_button"],.send-button-container.stop,button.stop-button,[aria-label^="Stop generating" i],[aria-label^="Stop response" i],[aria-label="Stop streaming" i],[aria-label^="停止生成"],[aria-label^="停止回答"],[aria-label^="停止输出"]');
       if (stop && !stop.closest('[hidden],[aria-hidden="true"],[data-iui],nav,aside') && getComputedStyle(stop).display !== "none" && getComputedStyle(stop).visibility !== "hidden") return true;
     }
-    return { known: Boolean(site), user, answer, composer, isSend, streaming, conversation: () => route(site) };
+    return { known: Boolean(site), user, answer, userContent, composer, hasAttachment, isSend, deferInput, streaming, conversation: () => route(site) };
   }
   function readEditor(node) {
     return node.matches("textarea") ? node.value : node.innerText ?? node.textContent;
@@ -521,6 +574,7 @@ Never invent facts, assets or tool results.
 
   // session.js
   var failed = (node) => node.closest('[data-send-status="failed"],[data-status="error"],[data-status="failed"]');
+  var compact = (value) => value.replace(/[\s\u200b\u2060\ufeff]/g, "");
   function promptNodes(site) {
     const result = /* @__PURE__ */ new Set();
     const generic = "[data-message-id],[data-msg-id],.message,.chat-message,.message-content,.bubble";
@@ -538,7 +592,7 @@ Never invent facts, assets or tool results.
     }
     return result;
   }
-  function createSession(site, store, schedule) {
+  function createSession(site, store, schedule, notify2) {
     const storageKey = (id) => "iui:sent:" + location.origin + ":" + id;
     const owners = /* @__PURE__ */ new WeakMap();
     const rejectedBubbles = /* @__PURE__ */ new WeakSet();
@@ -547,19 +601,25 @@ Never invent facts, assets or tool results.
     let pending;
     let transferable = false;
     let anchor;
+    const latestUser = () => [...document.querySelectorAll(site.user)].reverse().find((node) => !node.closest("[data-iui],nav,aside,form," + site.answer) && !node.querySelector(site.answer));
     function mark() {
       if (!sent && current) store.set(storageKey(current), true);
       sent = true;
     }
     function finish(undo) {
       if (!pending) return;
-      const { editor, timer, prefix } = pending;
+      const { editor, timer, receipt, prefix, suffix } = pending;
       clearTimeout(timer);
+      clearTimeout(receipt);
       pending = null;
       if (!undo || prefix == null || !editor.isConnected) return;
       const draft = readEditor(editor);
+      if (draft.startsWith(prefix) && draft.slice(prefix.length).trim() && suffix.startsWith(draft.slice(prefix.length))) {
+        editEnd(editor, "", prefix.length);
+        return;
+      }
       const start2 = draft.lastIndexOf(BEGIN);
-      if (start2 < 0 || !draft.trimEnd().endsWith(END)) return;
+      if (start2 < 0 || !draft.trimEnd().endsWith(END) || compact(draft.slice(start2)) !== compact(PROMPT)) return;
       const before = draft.slice(0, start2);
       const from = before === prefix + "\n\n" ? prefix.length : start2;
       editEnd(editor, "", from);
@@ -571,7 +631,7 @@ Never invent facts, assets or tool results.
       transferable = false;
       anchor = null;
     }
-    function observe(markers) {
+    function observe(markers, settle = false) {
       const id = site.conversation();
       if (id !== current) {
         if (!current && id && (pending || transferable)) {
@@ -605,49 +665,96 @@ Never invent facts, assets or tool results.
         if (sent && current) store.set(storageKey(current), false);
         sent = transferable = false;
         finish(true);
+        notify2("消息发送失败，下次发送将重试附加提示词");
         return;
       }
-      if (!pending) return;
+      if (!pending?.ready) return;
       const editor = pending.editor.isConnected ? pending.editor : site.composer();
-      if (editor && !readEditor(editor).trim()) {
+      if (editor && !pending.receipt && !compact(readEditor(editor))) {
+        pending.receipt = setTimeout(() => observe(promptNodes(site), true), 350);
+      }
+      if (settle && pending.receipt) {
+        const last = latestUser();
+        if (last && last !== pending.previous) {
+          const text = last.textContent;
+          const original = pending.attachment || pending.prefix && compact(text).includes(compact(pending.prefix));
+          if (failed(last) || original && !text.includes(BEGIN)) {
+            finish(false);
+            notify2("未检测到完整提示词，下次发送将重试");
+            return;
+          }
+        }
         if (!current) transferable = true;
         mark();
         finish(false);
       }
     }
-    function inject(editor) {
-      observe(promptNodes(site));
+    function inject(editor, defer) {
+      observe(promptNodes(site), true);
       const draft = readEditor(editor);
       if (current && !sent) sent = Boolean(store.get(storageKey(current)));
-      if (sent || !draft.trim() || pending) return;
+      if (sent || pending) return;
+      const attachment = !compact(draft);
+      if (attachment && !site.hasAttachment(editor)) return;
       const existing = hasPrompt(draft);
-      pending = { editor, prefix: existing ? null : draft };
-      if (!existing && !editEnd(editor, "\n\n" + PROMPT)) {
+      const suffix = (attachment ? "" : "\n\n") + PROMPT;
+      pending = { editor, prefix: existing ? null : draft, suffix, attachment, previous: latestUser(), ready: existing || !defer };
+      if (!existing && !editEnd(editor, suffix)) {
         finish(false);
+        notify2(editor.maxLength >= 0 && draft.length + suffix.length > editor.maxLength ? "未附加提示词，超出输入长度限制" : "未能写入提示词，下次发送将重试");
+        return;
+      }
+      if (!pending) return;
+      if (!existing && !defer && readEditor(editor) !== draft + suffix) {
+        finish(true);
+        notify2("未能写入完整提示词，下次发送将重试");
         return;
       }
       schedule();
-      if (pending) pending.timer = setTimeout(() => {
-        observe(promptNodes(site));
+      pending.timer = setTimeout(() => {
+        observe(promptNodes(site), true);
+        if (pending && !existing) notify2("未确认发送，请检查输入框后重试");
         finish(true);
       }, 1300);
-      return !existing && Boolean(pending);
+      return !existing && pending;
+    }
+    function confirm(item, valid) {
+      if (item !== pending) return false;
+      const { editor, prefix, suffix, attachment } = item;
+      if (!valid || compact(readEditor(editor)) !== compact(prefix + suffix) || site.conversation() !== current || attachment && !site.hasAttachment(editor)) {
+        finish(true);
+        notify2("输入内容已变化，请检查后重新发送");
+        return false;
+      }
+      item.ready = true;
+      return true;
     }
     function navigate(newChat = false) {
       transferable = false;
       if (newChat || pending) reset(site.conversation());
     }
-    return { observe, inject, navigate, destroy: () => finish(true) };
+    return {
+      observe,
+      inject,
+      confirm,
+      waiting: (editor) => pending?.editor === editor && !pending.ready,
+      navigate,
+      destroy: () => finish(true)
+    };
   }
 
   // renderer.js
-  var wrapper = 'code-block,.md-code-block,.code-block,.code-block-wrapper,[data-code-block],[data-testid="code-block"]';
-  var skip = 'nav,aside,form,textarea,[contenteditable="true"],[data-iui],[data-thinking="true"],.ds-think-content';
+  var wrapper = 'code-block,.md-code-block,.ds-code-block,.code-block,.code-block-wrapper,[data-code-block],[data-testid="code-block"]';
+  var codeBody = '.md-code-block-code,.md-code-block-content,.code-block-body,.cm-content,.view-lines,[data-testid="code-block-content"]';
+  var skip = 'nav,aside,form,textarea,[contenteditable="true"],[data-iui],[data-thinking="true"],.ds-think-content,.ds-thinking-content';
   var styles = `
   :host {display:block; min-width:0; max-width:100%; white-space:normal; text-align:start;
     font:400 14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif; color:inherit}
   .bar {display:flex; align-items:center; gap:8px; justify-content:flex-end; margin:5px 0}
   .error {opacity:.8; font-size:13px}
+  .notice {position:fixed; z-index:2147483001; left:50%; transform:translateX(-50%); bottom:24px;
+    padding:8px 14px; border:1px solid color-mix(in srgb,currentColor 20%,transparent); border-radius:12px;
+    color:CanvasText; background:Canvas; pointer-events:none; max-width:90vw; width:max-content}
   button {appearance:none; display:inline-flex; gap:6px; align-items:center; justify-content:center; flex:none;
     min-height:28px; padding:3px 10px; background:transparent; color:inherit; border:1px solid currentColor;
     border-color:color-mix(in srgb,currentColor 24%,transparent);
@@ -672,6 +779,19 @@ Never invent facts, assets or tool results.
     const button = document.createElement("button");
     button.type = "button";
     return { host, shadow, button };
+  }
+  var notice;
+  function notify(message) {
+    notice?.remove();
+    const { host, shadow } = panel("notice");
+    const status = document.createElement("span");
+    status.className = "notice";
+    status.setAttribute("role", "status");
+    shadow.append(status);
+    document.body.append(host);
+    status.textContent = "Intelligent UI · " + message;
+    notice = host;
+    setTimeout(() => host.remove(), 4e3);
   }
   function createSwitch(toggle) {
     const { host, shadow, button } = panel("switch");
@@ -710,8 +830,8 @@ Never invent facts, assets or tool results.
     content.className = kind === "prompt" ? "question" : "view";
     shadow.append(bar, content);
     node.before(host);
-    const display = node.style.getPropertyValue("display");
-    const priority = node.style.getPropertyPriority("display");
+    let display = node.style.getPropertyValue("display");
+    let priority = node.style.getPropertyPriority("display");
     let source = false;
     function show(original) {
       source = original;
@@ -728,6 +848,14 @@ Never invent facts, assets or tool results.
       content,
       error,
       show,
+      rebind(next) {
+        const original = source;
+        show(true);
+        node = next;
+        display = node.style.getPropertyValue("display");
+        priority = node.style.getPropertyPriority("display");
+        show(original);
+      },
       destroy() {
         show(true);
         host.remove();
@@ -735,31 +863,36 @@ Never invent facts, assets or tool results.
     };
   }
   function codeText(code) {
-    if (!code.querySelector("br,.cm-line,.view-line,div,button")) return code.textContent;
+    const lines = "div,.cm-line,.view-line,.code-line,span.line,span[data-line]";
+    const decoration = "button,[role=button],.line-numbers-rows,.line-number,.hljs-ln-numbers,.code-block-decoration,.md-code-block-banner,.code-block-header";
+    if (!code.querySelector("br," + lines + "," + decoration)) return code.textContent;
     const copy = code.cloneNode(true);
-    copy.querySelectorAll("button,[role=button],.line-numbers-rows,.code-block-decoration,.md-code-block-banner").forEach((el) => el.remove());
+    copy.querySelectorAll(decoration).forEach((el) => el.remove());
     copy.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
-    copy.querySelectorAll("div,.cm-line,.view-line").forEach((line) => line.append("\n"));
+    for (const line of [...copy.querySelectorAll(lines)].reverse()) {
+      if (!line.textContent.endsWith("\n") && !line.nextSibling?.textContent.startsWith("\n")) line.append("\n");
+    }
     return copy.textContent;
   }
   function getSource(code, outer) {
     const label = outer.querySelector('.md-code-block-language,.code-block-decoration,.code-block-language,[data-testid="code-block-language"]');
-    const languages = [code, code.closest("pre"), outer].filter(Boolean).map((node) => node.dataset.language || node.dataset.lang || /(?:^|\s)(?:language-|lang-)([\w+-]+)/i.exec(node.className)?.[1]);
-    const named = languages.some((lang) => /^dil$/i.test(lang)) || /^dil(?:\s|$)/i.test(label?.textContent.trim() || "");
-    if (!named && (languages.some((lang) => lang && !/^(?:txt|text|plain|plaintext|unknown|auto)$/i.test(lang)) || !code.textContent.trimStart().startsWith(SIGNATURE))) return "";
-    const text = codeText(code);
-    if (text.trimStart().startsWith(SIGNATURE)) return text.replace(SIGNATURE, "");
+    const languages = [code, code.closest("pre"), outer, code.closest("[data-language],[data-lang]")].filter(Boolean).map((node) => node.dataset.language || node.dataset.lang || /(?:^|\s)(?:language-|lang-)([\w+-]+)/i.exec(node.className)?.[1]);
+    if (label) languages.push(label.textContent.trim().split(/\s+/)[0]);
+    const named = languages.some((lang) => /^dil$/i.test(lang));
+    if (!named && (languages.some((lang) => lang && !/^(?:txt|text|plain|plaintext|unknown|auto)$/i.test(lang)) || !code.textContent.includes(SIGNATURE))) return "";
+    const text = codeText(code).replace(/^[\s\u200b\u2060]+/, (prefix) => prefix.replace(/[\u200b\u2060]/g, ""));
+    if (text.trimStart().split("\n", 1)[0].trimEnd() === SIGNATURE) return text.replace(SIGNATURE, "");
     return named ? text : "";
   }
   function blocks(site, markers) {
     const result = /* @__PURE__ */ new Map();
-    const checked = /* @__PURE__ */ new Set();
-    for (const node of document.querySelectorAll('pre,code.language-dil,code[data-language="dil"],' + wrapper)) {
-      const outer = node.closest(wrapper) || node.closest("pre") || node;
-      if (checked.has(outer)) continue;
-      checked.add(outer);
-      if (outer.closest(skip + "," + site.user) || [...markers].some((marker) => marker.contains(outer))) continue;
-      const code = outer.querySelector("pre code,.md-code-block-code,.cm-content") || outer.querySelector("code") || outer.querySelector("pre") || outer;
+    const candidates = 'pre,code,[data-language="dil" i],[data-lang="dil" i],' + wrapper + "," + codeBody;
+    for (const outer of document.querySelectorAll(candidates)) {
+      if (outer.parentElement?.closest(candidates) || outer.closest(skip)) continue;
+      if (site.userContent(outer) || [...markers].some((marker) => marker.contains(outer))) continue;
+      if (outer.matches("code") && !outer.matches('.language-dil,[data-language="dil" i],[data-lang="dil" i]') && (!outer.closest(site.answer) || !outer.textContent.includes(SIGNATURE))) continue;
+      const code = outer.querySelector("pre code") || outer.querySelector("code") || outer.querySelector(codeBody) || outer.querySelector("pre") || outer;
+      if (code !== outer && (code.closest(skip) || site.userContent(code))) continue;
       const source = getSource(code, outer);
       if (source.trim()) result.set(outer, source);
     }
@@ -839,6 +972,12 @@ Never invent facts, assets or tool results.
     }
     return {
       ...box,
+      continueWith(next, source) {
+        if (!running || !source.trimEnd().startsWith(text.trimEnd())) return false;
+        node = next;
+        box.rebind(next);
+        return true;
+      },
       update(source, status) {
         const changed = source !== text;
         if (!changed && (status === signal || !running)) return;
@@ -870,6 +1009,14 @@ Never invent facts, assets or tool results.
     function sync(markers) {
       const code = blocks(site, markers);
       for (const [node, item] of mounted) {
+        if (!node.isConnected && item.host.isConnected && item.continueWith) {
+          const nextNode = item.host.nextElementSibling;
+          if (code.has(nextNode) && !mounted.has(nextNode) && item.continueWith(nextNode, code.get(nextNode))) {
+            mounted.delete(node);
+            mounted.set(nextNode, item);
+            continue;
+          }
+        }
         if (!node.isConnected || !item.host.isConnected || !code.has(node) && !markers.has(node)) {
           item.destroy();
           mounted.delete(node);
@@ -943,7 +1090,7 @@ Never invent facts, assets or tool results.
       return editEnd(editor, (draft.trim() ? "\n\n" : "") + text + state);
     }
     function intercept(event) {
-      if (!enabled || event === replaying || event.defaultPrevented || !(event.target instanceof Element) || event.target.closest("[data-iui]")) return;
+      if (!enabled || replaying || event.defaultPrevented || !(event.target instanceof Element) || event.target.closest("[data-iui]")) return;
       if (event.type === "keydown" && (event.key !== "Enter" || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229 || event.repeat)) return;
       if (event.type === "click") {
         const nav = event.target.closest('a[href],button,[role="button"]');
@@ -962,23 +1109,35 @@ Never invent facts, assets or tool results.
       if (event.type === "keydown" && !editor.contains(event.target)) return;
       if (event.type === "submit" && event.target !== editor.closest("form")) return;
       if (event.type === "click" && !site.isSend(event.target, editor)) return;
-      const inserted = session.inject(editor);
-      if (!inserted || !event.cancelable || !editor.matches('[data-lexical-editor="true"]') || event.type === "submit") return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
+      if (session.waiting(editor)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      const defer = event.cancelable && site.deferInput(editor);
       const target = event.target;
+      const button = event.type === "click" && target.closest('button,[role="button"],input[type="submit"]');
+      const submitter = event.submitter;
       const url = location.href;
       const active = session;
-      const replay = event.type === "keydown" ? new KeyboardEvent("keydown", event) : new MouseEvent("click", event);
+      const inserted = active.inject(editor, defer);
+      if (!inserted || !defer) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const replay = event.type === "keydown" ? new KeyboardEvent("keydown", event) : event.type === "click" ? new MouseEvent("click", event) : null;
       setTimeout(() => {
-        if (session !== active || location.href !== url || !target.isConnected || site.composer() !== editor || !hasPrompt(readEditor(editor))) return;
-        replaying = replay;
+        if (session !== active) return;
+        const dest = target.isConnected ? target : button;
+        const valid = location.href === url && dest?.isConnected && site.composer() === editor && (event.type !== "click" || site.isSend(dest, editor)) && (event.type !== "submit" || dest === editor.closest("form") && (!submitter || submitter.form === dest));
+        if (!active.confirm(inserted, valid)) return;
+        replaying = true;
         try {
-          target.dispatchEvent(replay);
+          if (replay) dest.dispatchEvent(replay);
+          else dest.requestSubmit(submitter || void 0);
         } finally {
-          replaying = null;
+          replaying = false;
         }
-      }, 0);
+      }, 24);
     }
     const observer = new MutationObserver(schedule);
     const navigation = schedule;
@@ -1011,7 +1170,7 @@ Never invent facts, assets or tool results.
         return;
       }
       if (enabled) {
-        session = createSession(site, store, schedule);
+        session = createSession(site, store, schedule, notify);
         views = renderer(site, () => sdk ??= loadSDK(), continueChat);
       }
       window.addEventListener("resize", schedule);
@@ -1032,6 +1191,9 @@ Never invent facts, assets or tool results.
           "aria-label",
           "hidden",
           "aria-hidden",
+          "data-code-block",
+          "data-message-author-role",
+          "data-role",
           "contenteditable",
           "data-chat-id",
           "data-thread-id",

@@ -2,6 +2,8 @@ import { BEGIN, END, PROMPT, hasPrompt } from './prompt.js';
 import { editEnd, readEditor } from './adapters.js';
 
 const failed = node => node.closest('[data-send-status="failed"],[data-status="error"],[data-status="failed"]');
+// Rich editors can insert zero-width placeholders and normalize paragraphs.
+const compact = value => value.replace(/[\s\u200b\u2060\ufeff]/g, '');
 
 // Look only inside chat messages. Do not treat a copy of the instructions in an
 // answer, the draft, or a rendered widget as evidence of a previous send.
@@ -23,7 +25,7 @@ export function promptNodes(site) {
   return result;
 }
 
-export function createSession(site, store, schedule) {
+export function createSession(site, store, schedule, notify) {
   const storageKey = id => 'iui:sent:' + location.origin + ':' + id;
   const owners = new WeakMap();
   const rejectedBubbles = new WeakSet();
@@ -32,6 +34,8 @@ export function createSession(site, store, schedule) {
   let pending;
   let transferable = false;
   let anchor;
+  const latestUser = () => [...document.querySelectorAll(site.user)].reverse().find(node =>
+    !node.closest('[data-iui],nav,aside,form,' + site.answer) && !node.querySelector(site.answer));
 
   function mark() {
     if (!sent && current) store.set(storageKey(current), true);
@@ -40,13 +44,20 @@ export function createSession(site, store, schedule) {
 
   function finish(undo) {
     if (!pending) return;
-    const { editor, timer, prefix } = pending;
+    const { editor, timer, receipt, prefix, suffix } = pending;
     clearTimeout(timer);
+    clearTimeout(receipt);
     pending = null;
     if (!undo || prefix == null || !editor.isConnected) return;
     const draft = readEditor(editor);
+    // Only roll back a partial insert when it is still an exact prefix of
+    // our suffix. Never delete text typed after the attempted send.
+    if (draft.startsWith(prefix) && draft.slice(prefix.length).trim() && suffix.startsWith(draft.slice(prefix.length))) {
+      editEnd(editor, '', prefix.length);
+      return;
+    }
     const start = draft.lastIndexOf(BEGIN);
-    if (start < 0 || !draft.trimEnd().endsWith(END)) return;
+    if (start < 0 || !draft.trimEnd().endsWith(END) || compact(draft.slice(start)) !== compact(PROMPT)) return;
     const before = draft.slice(0, start);
     // Preserve other edits and never clear a draft to cancel an attempted send.
     const from = before === prefix + '\n\n' ? prefix.length : start;
@@ -61,7 +72,7 @@ export function createSession(site, store, schedule) {
     anchor = null;
   }
 
-  function observe(markers) {
+  function observe(markers, settle = false) {
     const id = site.conversation();
     if (id !== current) {
       // The first send commonly moves /new to /chat/<id> after the draft clears.
@@ -99,39 +110,82 @@ export function createSession(site, store, schedule) {
       if (sent && current) store.set(storageKey(current), false);
       sent = transferable = false;
       finish(true);
+      notify('消息发送失败，下次发送将重试附加提示词');
       return;
     }
-    if (!pending) return;
+    if (!pending?.ready) return;
     const editor = pending.editor.isConnected ? pending.editor : site.composer();
-    if (editor && !readEditor(editor).trim()) {
-      // Some sites do not expose the user bubble. An emptied composer after a
-      // send is a second signal. A click alone never commits the flag.
+    if (editor && !pending.receipt && !compact(readEditor(editor))) {
+      // Give the page time to commit its user bubble before falling back to
+      // a cleared editor on sites which don't expose the transcript.
+      pending.receipt = setTimeout(() => observe(promptNodes(site), true), 350);
+    }
+    if (settle && pending.receipt) {
+      const last = latestUser();
+      if (last && last !== pending.previous) {
+        const text = last.textContent;
+        const original = pending.attachment || (pending.prefix && compact(text).includes(compact(pending.prefix)));
+        if (failed(last) || (original && !text.includes(BEGIN))) {
+          finish(false);
+          notify('未检测到完整提示词，下次发送将重试');
+          return;
+        }
+      }
       if (!current) transferable = true;
       mark();
       finish(false);
     }
   }
 
-  function inject(editor) {
-    observe(promptNodes(site));
+  function inject(editor, defer) {
+    observe(promptNodes(site), true);
     const draft = readEditor(editor);
     if (current && !sent) sent = Boolean(store.get(storageKey(current)));
-    if (sent || !draft.trim() || pending) return;
+    if (sent || pending) return;
+    const attachment = !compact(draft);
+    if (attachment && !site.hasAttachment(editor)) return;
     const existing = hasPrompt(draft);
-    pending = { editor, prefix: existing ? null : draft };
-    if (!existing && !editEnd(editor, '\n\n' + PROMPT)) { finish(false); return; }
+    const suffix = (attachment ? '' : '\n\n') + PROMPT;
+    pending = { editor, prefix: existing ? null : draft, suffix, attachment, previous: latestUser(), ready: existing || !defer };
+    if (!existing && !editEnd(editor, suffix)) {
+      finish(false);
+      notify(editor.maxLength >= 0 && draft.length + suffix.length > editor.maxLength
+        ? '未附加提示词，超出输入长度限制' : '未能写入提示词，下次发送将重试');
+      return;
+    }
+    if (!pending) return;
+    if (!existing && !defer && readEditor(editor) !== draft + suffix) {
+      finish(true);
+      notify('未能写入完整提示词，下次发送将重试');
+      return;
+    }
     schedule();
     // If the page rejected the send or Enter meant newline, put the draft back.
-    if (pending) pending.timer = setTimeout(() => {
-      observe(promptNodes(site));
+    pending.timer = setTimeout(() => {
+      observe(promptNodes(site), true);
+      if (pending && !existing) notify('未确认发送，请检查输入框后重试');
       finish(true);
     }, 1300);
-    return !existing && Boolean(pending);
+    return !existing && pending;
+  }
+
+  function confirm(item, valid) {
+    if (item !== pending) return false;
+    const { editor, prefix, suffix, attachment } = item;
+    if (!valid || compact(readEditor(editor)) !== compact(prefix + suffix)
+        || site.conversation() !== current || (attachment && !site.hasAttachment(editor))) {
+      finish(true);
+      notify('输入内容已变化，请检查后重新发送');
+      return false;
+    }
+    item.ready = true;
+    return true;
   }
 
   function navigate(newChat = false) {
     transferable = false;
     if (newChat || pending) reset(site.conversation());
   }
-  return { observe, inject, navigate, destroy: () => finish(true) };
+  return { observe, inject, confirm, waiting: editor => pending?.editor === editor && !pending.ready,
+    navigate, destroy: () => finish(true) };
 }

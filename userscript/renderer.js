@@ -1,13 +1,17 @@
 import { BEGIN, SIGNATURE } from './prompt.js';
 
-const wrapper = 'code-block,.md-code-block,.code-block,.code-block-wrapper,[data-code-block],[data-testid="code-block"]';
-const skip = 'nav,aside,form,textarea,[contenteditable="true"],[data-iui],[data-thinking="true"],.ds-think-content';
+const wrapper = 'code-block,.md-code-block,.ds-code-block,.code-block,.code-block-wrapper,[data-code-block],[data-testid="code-block"]';
+const codeBody = '.md-code-block-code,.md-code-block-content,.code-block-body,.cm-content,.view-lines,[data-testid="code-block-content"]';
+const skip = 'nav,aside,form,textarea,[contenteditable="true"],[data-iui],[data-thinking="true"],.ds-think-content,.ds-thinking-content';
 
 const styles = `
   :host {display:block; min-width:0; max-width:100%; white-space:normal; text-align:start;
     font:400 14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif; color:inherit}
   .bar {display:flex; align-items:center; gap:8px; justify-content:flex-end; margin:5px 0}
   .error {opacity:.8; font-size:13px}
+  .notice {position:fixed; z-index:2147483001; left:50%; transform:translateX(-50%); bottom:24px;
+    padding:8px 14px; border:1px solid color-mix(in srgb,currentColor 20%,transparent); border-radius:12px;
+    color:CanvasText; background:Canvas; pointer-events:none; max-width:90vw; width:max-content}
   button {appearance:none; display:inline-flex; gap:6px; align-items:center; justify-content:center; flex:none;
     min-height:28px; padding:3px 10px; background:transparent; color:inherit; border:1px solid currentColor;
     border-color:color-mix(in srgb,currentColor 24%,transparent);
@@ -33,6 +37,20 @@ function panel(kind) {
   const button = document.createElement('button');
   button.type = 'button';
   return { host, shadow, button };
+}
+
+let notice;
+export function notify(message) {
+  notice?.remove();
+  const { host, shadow } = panel('notice');
+  const status = document.createElement('span');
+  status.className = 'notice';
+  status.setAttribute('role', 'status');
+  shadow.append(status);
+  document.body.append(host);
+  status.textContent = 'Intelligent UI · ' + message;
+  notice = host;
+  setTimeout(() => host.remove(), 4000);
 }
 
 export function createSwitch(toggle) {
@@ -71,8 +89,8 @@ function replacement(node, kind) {
   content.className = kind === 'prompt' ? 'question' : 'view';
   shadow.append(bar, content);
   node.before(host);
-  const display = node.style.getPropertyValue('display');
-  const priority = node.style.getPropertyPriority('display');
+  let display = node.style.getPropertyValue('display');
+  let priority = node.style.getPropertyPriority('display');
   let source = false;
   function show(original) {
     source = original;
@@ -86,42 +104,57 @@ function replacement(node, kind) {
   show(false);
   return {
     host, content, error, show,
+    rebind(next) {
+      const original = source;
+      show(true);
+      node = next;
+      display = node.style.getPropertyValue('display');
+      priority = node.style.getPropertyPriority('display');
+      show(original);
+    },
     destroy() { show(true); host.remove(); },
   };
 }
 
 function codeText(code) {
-  if (!code.querySelector('br,.cm-line,.view-line,div,button')) return code.textContent;
+  const lines = 'div,.cm-line,.view-line,.code-line,span.line,span[data-line]';
+  const decoration = 'button,[role=button],.line-numbers-rows,.line-number,.hljs-ln-numbers,.code-block-decoration,.md-code-block-banner,.code-block-header';
+  if (!code.querySelector('br,' + lines + ',' + decoration)) return code.textContent;
   const copy = code.cloneNode(true);
-  copy.querySelectorAll('button,[role=button],.line-numbers-rows,.code-block-decoration,.md-code-block-banner').forEach(el => el.remove());
+  copy.querySelectorAll(decoration).forEach(el => el.remove());
   copy.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
-  copy.querySelectorAll('div,.cm-line,.view-line').forEach(line => line.append('\n'));
+  for (const line of [...copy.querySelectorAll(lines)].reverse()) {
+    if (!line.textContent.endsWith('\n') && !line.nextSibling?.textContent.startsWith('\n')) line.append('\n');
+  }
   return copy.textContent;
 }
 
 function getSource(code, outer) {
   const label = outer.querySelector('.md-code-block-language,.code-block-decoration,.code-block-language,[data-testid="code-block-language"]');
-  const languages = [code, code.closest('pre'), outer].filter(Boolean).map(node =>
+  const languages = [code, code.closest('pre'), outer, code.closest('[data-language],[data-lang]')].filter(Boolean).map(node =>
     node.dataset.language || node.dataset.lang || /(?:^|\s)(?:language-|lang-)([\w+-]+)/i.exec(node.className)?.[1]);
-  const named = languages.some(lang => /^dil$/i.test(lang)) || /^dil(?:\s|$)/i.test(label?.textContent.trim() || '');
+  if (label) languages.push(label.textContent.trim().split(/\s+/)[0]);
+  const named = languages.some(lang => /^dil$/i.test(lang));
   if (!named && (languages.some(lang => lang && !/^(?:txt|text|plain|plaintext|unknown|auto)$/i.test(lang))
-      || !code.textContent.trimStart().startsWith(SIGNATURE))) return '';
-  const text = codeText(code);
+      || !code.textContent.includes(SIGNATURE))) return '';
+  const text = codeText(code).replace(/^[\s\u200b\u2060]+/, prefix => prefix.replace(/[\u200b\u2060]/g, ''));
   // Keep the marker's newline so SDK locations match the original code block.
-  if (text.trimStart().startsWith(SIGNATURE)) return text.replace(SIGNATURE, '');
+  if (text.trimStart().split('\n', 1)[0].trimEnd() === SIGNATURE) return text.replace(SIGNATURE, '');
   return named ? text : '';
 }
 
 function blocks(site, markers) {
   const result = new Map();
-  const checked = new Set();
-  for (const node of document.querySelectorAll('pre,code.language-dil,code[data-language="dil"],' + wrapper)) {
-    const outer = node.closest(wrapper) || node.closest('pre') || node;
-    if (checked.has(outer)) continue;
-    checked.add(outer);
-    if (outer.closest(skip + ',' + site.user) || [...markers].some(marker => marker.contains(outer))) continue;
-    const code = outer.querySelector('pre code,.md-code-block-code,.cm-content')
-      || outer.querySelector('code') || outer.querySelector('pre') || outer;
+  const candidates = 'pre,code,[data-language="dil" i],[data-lang="dil" i],' + wrapper + ',' + codeBody;
+  for (const outer of document.querySelectorAll(candidates)) {
+    // A single fenced block may expose all three layers (language, pre, code).
+    if (outer.parentElement?.closest(candidates) || outer.closest(skip)) continue;
+    if (site.userContent(outer) || [...markers].some(marker => marker.contains(outer))) continue;
+    if (outer.matches('code') && !outer.matches('.language-dil,[data-language="dil" i],[data-lang="dil" i]')
+        && (!outer.closest(site.answer) || !outer.textContent.includes(SIGNATURE))) continue;
+    const code = outer.querySelector('pre code') || outer.querySelector('code') || outer.querySelector(codeBody)
+      || outer.querySelector('pre') || outer;
+    if (code !== outer && (code.closest(skip) || site.userContent(code))) continue;
     const source = getSource(code, outer);
     if (source.trim()) result.set(outer, source);
   }
@@ -196,6 +229,12 @@ function createView(node, sdk, id, followUp) {
   }
   return {
     ...box,
+    continueWith(next, source) {
+      if (!running || !source.trimEnd().startsWith(text.trimEnd())) return false;
+      node = next;
+      box.rebind(next);
+      return true;
+    },
     update(source, status) {
       const changed = source !== text;
       // A stop button for a new question must not restart an old timeline.
@@ -227,6 +266,17 @@ export function renderer(site, sdk, followUp) {
   function sync(markers) {
     const code = blocks(site, markers);
     for (const [node, item] of mounted) {
+      // A streaming highlighter may replace the entire pre tag. Only reuse a
+      // live view for a continuation in exactly the same slot, never by text
+      // alone across unrelated replies. Keep the iframe connected throughout.
+      if (!node.isConnected && item.host.isConnected && item.continueWith) {
+        const nextNode = item.host.nextElementSibling;
+        if (code.has(nextNode) && !mounted.has(nextNode) && item.continueWith(nextNode, code.get(nextNode))) {
+          mounted.delete(node);
+          mounted.set(nextNode, item);
+          continue;
+        }
+      }
       if (!node.isConnected || !item.host.isConnected || (!code.has(node) && !markers.has(node))) {
         item.destroy();
         mounted.delete(node);

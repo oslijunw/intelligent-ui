@@ -5,8 +5,9 @@ const sites = [
     editor: '#chat-input,textarea[placeholder*="DeepSeek" i],textarea.ds-scroll-area',
     send: '[data-testid="send-button"],.ds-icon-button--primary,.ds-button--primary',
     iconGroup: '.ds-button[role="button"],.ds-icon-button[role="button"]',
-    user: '.ds-message:not(:has(.ds-markdown)),[data-testid="ds-message"]:not(:has(.ds-markdown))',
-    answer: '.ds-assistant-message-main-content,.ds-markdown',
+    user: '.ds-user-message,[data-testid="ds-user-message"]',
+    message: '.ds-message,[data-testid="ds-message"]',
+    answer: '.ds-assistant-message-main-content,.ds-assistant-message,[data-testid="ds-assistant-message"],.ds-markdown',
     conversation: /\/(?:a\/)?chat\/s\/([^/]+)/,
   },
   {
@@ -33,7 +34,8 @@ const sites = [
   {
     hosts: ['www.doubao.com', 'doubao.com'],
     editor: '[data-testid="chat_input_input"],#flow-end-msg-send-input,textarea.semi-input-textarea',
-    send: '#flow-end-msg-send,[data-testid="chat_input_send_button"]',
+    send: '#flow-end-msg-send,[data-testid="chat_input_send_button"],[data-testid="chat_input_send_btn"]',
+    deferInput: true,
     user: '[data-testid="send_message"]', answer: '[data-testid="receive_message"],.flow-markdown-body',
     conversation: /\/chat\/([^/]+)/,
   },
@@ -90,6 +92,38 @@ const buttonSelector = 'button,[role="button"],input[type="submit"]';
 const labelledSend = /^(?:发送(?:消息|提问|问题)?|提交|send(?: message| prompt)?|submit(?: query)?|ask)(?:$|\s*[(（]|[ ⌘↵])/i;
 const validId = value => value && !/^(?:new|create|chat|home|index|0|alltoolsdetail)$/i.test(value);
 const buttonLabel = button => (button.getAttribute('aria-label') || button.title || button.textContent || '').trim();
+const composerRoot = 'form,[data-chat-input],.chat-input,.composer,[data-testid="composer"],[data-testid="chat_input"]';
+const fileCard = '[data-attachment-id],[data-file-id],[data-testid="attachment"],[data-testid="file-preview"],'
+  + '[data-testid="file-item"],[data-testid="chat_input_file_item"],.attachment-item,.attachment-preview,.attachment-chip,.file-preview,.ds-file,'
+  + '[aria-label*="移除附件"],[aria-label*="删除附件"],[aria-label*="移除文件"],[aria-label*="删除文件"],'
+  + '[aria-label^="Remove attachment" i],[aria-label^="Remove file" i]';
+const failedFile = '[data-upload-status="failed"],[data-upload-status="error"],[data-status="failed"],[data-status="error"]';
+const unavailableFile = failedFile + ',[hidden],[aria-hidden="true"],[data-iui],nav,aside,[role="dialog"],[role="tooltip"]';
+
+function hasFile(root, editor) {
+  // A native picker can be hidden. Inspect selection counts only, never file contents.
+  for (const input of root.querySelectorAll('input[type="file"]')) {
+    if (input.files?.length && !input.disabled && !input.closest(failedFile + ',[data-iui],nav,aside,[role="dialog"]')) return true;
+  }
+  // Some clients turn a long paste into a file card with only a type and size.
+  // Match that metadata together even when the name has been ellipsized.
+  for (const el of root.querySelectorAll(fileCard + ',div,span,li')) {
+    if (el === editor || el.contains(editor) || el.closest(unavailableFile)) continue;
+    if (el.matches('button,[role="button"]') && /上传|upload|attach files/i.test(buttonLabel(el))) continue;
+    if (!el.matches(fileCard)) {
+      const label = el.textContent.trim();
+      if (label.length > 300 || !/(?:txt|md|csv|pdf|json|docx?|xlsx?|pptx?)\s*(?:[·|,，-]\s*)?\d+(?:\.\d+)?\s*(?:[kmgt]i?)?b(?:\s*×)?$/i.test(label)
+          || el.closest('button,label,[role="button"]') || el.querySelector(unavailableFile + ',label,input[type="file"]')
+          || /上传|支持格式|upload|maximum|上限/i.test(label)) continue;
+    }
+    if (el.closest('textarea,[contenteditable="true"]') && !el.closest('[contenteditable="false"]')) continue;
+    if (getComputedStyle(el).visibility === 'hidden') continue;
+    let node = el;
+    while (node && node !== root && getComputedStyle(node).display !== 'none') node = node.parentElement;
+    if (node === root) return true;
+  }
+  return false;
+}
 
 function route(site) {
   const url = new URL(location.href);
@@ -109,25 +143,56 @@ function route(site) {
 
 export function adapter() {
   const site = sites.find(row => row.hosts.includes(location.hostname));
-  const user = [site?.user, genericUser].filter(Boolean).join(',');
+  const explicitUser = [site?.user, genericUser].filter(Boolean).join(',');
+  const user = [site?.message, explicitUser].filter(Boolean).join(',');
   const answer = [site?.answer, genericAnswer].filter(Boolean).join(',');
   const send = [site?.send, sendSelector].filter(Boolean).join(',');
+  function userContent(node) {
+    // DeepSeek reuses .ds-message for both roles. Its markdown wrapper can
+    // disappear while the assistant is still streaming a code block.
+    if (node.closest(explicitUser)) return true;
+    const message = site?.message && node.closest(site.message);
+    if (!message || node.closest(answer) || message.querySelector(answer)) return false;
+    // Some streamed replies expose only the site's native code toolbar.
+    const block = node.closest('.md-code-block,.ds-code-block');
+    return !block?.querySelector('.md-code-block-banner,.md-code-block-language');
+  }
+  function hasAttachment(editor) {
+    // Never scan the transcript, previous uploads or another form for a file.
+    let root;
+    const controls = [send, site?.iconGroup].filter(Boolean).join(',');
+    for (let node = editor.parentElement, n = 0; node && node !== document.body && n < 8; node = node.parentElement, n++) {
+      if (node.matches('nav,aside,article,[role="log"]')
+          || node.querySelector(user + ',' + answer + ',form,[data-message-id],[data-msg-id],[role="log"],.chat-message,.message')) break;
+      if (node.matches(composerRoot)) { root = node; break; }
+      if (node.querySelector(controls) || [...node.querySelectorAll(buttonSelector)].some(b => labelledSend.test(buttonLabel(b)))) root = node;
+      if (node.matches('main,[role="main"]')) break;
+    }
+    return Boolean(root && hasFile(root, editor));
+  }
+  function deferInput(editor) {
+    return site?.deferInput || !editor.matches('textarea');
+  }
   function usable(node) {
     if (!node.matches(editable) || node.matches(':disabled,[readonly],[aria-disabled="true"],[aria-readonly="true"]')
         || node.closest(excluded + ',' + user + ',' + answer)) return false;
     const label = [node.id, node.getAttribute('placeholder'), node.getAttribute('aria-label'), node.getAttribute('data-placeholder')].join(' ');
     if (/\b(comment|feedback|rename|filter|title)\b|搜索历史|搜索对话|反馈|评论|重命名/i.test(label)) return false;
-    if (!(site && node.matches(site.editor)) && /\bsearch\b|搜索/i.test(label)) return false;
-    const style = getComputedStyle(node);
-    return style.display !== 'none' && style.visibility !== 'hidden';
+    if (!(site && node.closest(site.editor)) && /\bsearch\b|搜索/i.test(label)) return false;
+    if (getComputedStyle(node).visibility === 'hidden') return false;
+    for (let parent = node; parent && parent !== document.body; parent = parent.parentElement) {
+      if (getComputedStyle(parent).display === 'none') return false;
+    }
+    return true;
   }
   function composer() {
+    const candidates = [...document.querySelectorAll(editable)].filter(usable);
     if (site) {
-      const primary = [...document.querySelectorAll(site.editor)].filter(usable).at(-1);
-      if (primary) return primary;
+      // The test id sometimes lives on the wrapper rather than the editable.
+      const primary = candidates.filter(node => node.closest(site.editor));
+      if (primary.length) return primary.find(node => node.contains(document.activeElement)) || primary.at(-1);
     }
     // Unknown hosts require explicit opt-in, plus evidence that this is a chat editor.
-    const candidates = [...document.querySelectorAll(editable)].filter(usable);
     return candidates.reverse().find(node => {
       const label = [node.id, node.className, node.getAttribute('placeholder'), node.getAttribute('aria-label'),
         node.getAttribute('data-placeholder')].join(' ');
@@ -143,7 +208,8 @@ export function adapter() {
     const button = target.closest(send + ',' + buttonSelector);
     if (!button || button.closest('[data-iui],[aria-disabled="true"],:disabled,nav,aside,' + user + ',' + answer)) return false;
     const label = buttonLabel(button);
-    if (/stop|cancel|停止|取消|录音|voice|dictat|上传|附件|attach/i.test(label)
+    if (/stop|cancel|停止|取消|录音|voice|dictat|上传|附件|attach|移除|删除|remove file/i.test(label)
+        || target.closest(fileCard)
         || /stop/.test(button.dataset.testid || '') || button.matches('.stop,.disabled,[class*="--disabled"]')) return false;
     const form = editor.closest('form');
     if (form && button.closest('form') && button.closest('form') !== form) return false;
@@ -184,7 +250,7 @@ export function adapter() {
     if (stop && !stop.closest('[hidden],[aria-hidden="true"],[data-iui],nav,aside')
         && getComputedStyle(stop).display !== 'none' && getComputedStyle(stop).visibility !== 'hidden') return true;
   }
-  return { known: Boolean(site), user, answer, composer, isSend, streaming, conversation: () => route(site) };
+  return { known: Boolean(site), user, answer, userContent, composer, hasAttachment, isSend, deferInput, streaming, conversation: () => route(site) };
 }
 
 export function readEditor(node) {
