@@ -21,7 +21,20 @@ const { createNameResolver } = require('./components');
 const TAG_NAME = /^[A-Za-z_$][\w$]*(?:[-.][A-Za-z_$][\w$]*)*/;
 const ATTR_NAME = /^[A-Za-z_$][\w$:-]*/;
 const BLOCK_OPEN = new Set(['if', 'each']);
-const HTML_VOID = new Set(['br', 'hr', 'img']);
+const HTML_VOID = new Set(['br', 'hr', 'img', 'input', 'wbr']);
+// Omitted HTML ends that can be decided from a sibling or a closing parent.
+// Never auto-close ordinary DIL layout containers or raw code.
+const HTML_END = new Map([
+  ['option', ['option', 'optgroup', '/optgroup', '/select']],
+  ['optgroup', ['optgroup', '/select']],
+  ['li', ['li', '/ul', '/ol']],
+  ['dt', ['dt', 'dd', '/dl']], ['dd', ['dt', 'dd', '/dl']],
+  ['thead', ['tbody', 'tfoot', '/table']], ['tbody', ['tbody', 'tfoot', '/table']],
+  ['tfoot', ['/table']], ['tr', ['tr', 'tbody', 'tfoot', '/thead', '/tbody', '/tfoot', '/table']],
+]);
+const cellEnd = ['th', 'td', 'tr', 'tbody', 'tfoot', '/tr', '/thead', '/tbody', '/tfoot', '/table'];
+HTML_END.set('td', cellEnd);
+HTML_END.set('th', cellEnd);
 const SVG_ELEMENTS = new Set(['svg', 'g', 'rect', 'circle', 'ellipse', 'line', 'path', 'polyline', 'polygon', 'text', 'svg-text', 'tspan']);
 /**
  * Elements whose content is literal text, never DIL. Code samples are full of `{`,
@@ -99,11 +112,13 @@ function parseNodes(ctx, closeTag) {
     const c = src[ctx.i];
     const next = src[ctx.i + 1];
 
-    if (ctx.literalSvg && src.startsWith('<!--', ctx.i)) {
+    if (c === '<' && src.startsWith('<!--', ctx.i)) {
+      const pos = ctx.i;
       flushText(ctx.i);
       const end = src.indexOf('-->', ctx.i + 4);
-      if (end < 0) ctx.diag.add('unterminated_svg_comment', ctx.i, { action: 'deferred' });
+      if (end < 0) ctx.diag.add(ctx.literalSvg ? 'unterminated_svg_comment' : 'unterminated_comment', ctx.i, { action: 'deferred' });
       ctx.i = end < 0 ? src.length : end + 3;
+      if (!ctx.literalSvg) nodes.push({ type: 'comment', pos, end: ctx.i });
       continue;
     }
     if (ctx.literalSvg && c !== '<') {
@@ -178,10 +193,21 @@ function parseNodes(ctx, closeTag) {
       continue;
     }
 
+    if (c === '<' && HTML_END.has(closeTag)) {
+      const boundary = /^<(\/?[a-z]+)(?=[\s/>])/i.exec(src.slice(ctx.i))?.[1].toLowerCase();
+      if (boundary && HTML_END.get(closeTag).includes(boundary)
+          && (!boundary.startsWith('/') || ctx.tags.includes(boundary.slice(1)))) {
+        flushText(ctx.i);
+        return { nodes, terminator: 'implicit_close', name: closeTag, length: 0 };
+      }
+    }
+
     if (c === '<' && next === '/') {
       // Accept optional closing tags without accidentally closing their parent.
-      const emptyClose = /^<\/(br|hr|img)\s*>/i.exec(src.slice(ctx.i));
-      if (emptyClose) { flushText(ctx.i); ctx.i += emptyClose[0].length; continue; }
+      const emptyClose = /^<\/([a-z]+)\s*>/i.exec(src.slice(ctx.i));
+      if (emptyClose && HTML_VOID.has(emptyClose[1].toLowerCase())) {
+        flushText(ctx.i); ctx.i += emptyClose[0].length; continue;
+      }
     }
 
     if (c === '<' && next === '/') {
@@ -431,7 +457,7 @@ function parseElement(ctx) {
   ctx.tags.push(name);
   const inner = parseNodes(ctx, name);
   ctx.tags.pop();
-  const closed = inner.terminator === 'tag_close' && inner.name === name;
+  const closed = (inner.terminator === 'tag_close' || inner.terminator === 'implicit_close') && inner.name === name;
   if (closed) ctx.i += inner.length;
   if (!closed) ctx.diag.add('unclosed_tag', pos, { tag: name, action: 'recovered_parse' });
   return { type: 'element', name, attrs, children: mergeText(inner.nodes), pos, end: ctx.i, closed };
@@ -551,7 +577,9 @@ function readAttributes(ctx, tag, i) {
       i = braced.end;
     } else {
       const raw = (/^[^\s/>]+/.exec(src.slice(j)) || [''])[0];
-      attrs.push({ name, kind: 'raw', value: raw, pos: j });
+      // HTML option identifiers are plain strings. Typed values still use {expr}.
+      const literal = (tag === 'option' || tag === 'optgroup') && (name === 'value' || name === 'label');
+      attrs.push({ name, kind: literal ? 'string' : 'raw', value: raw, pos: j });
       i = j + raw.length;
     }
   }

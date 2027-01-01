@@ -8,7 +8,7 @@ import { createAppFactory } from './apps';
 import type { ComponentError } from './resources';
 import { createAppBlockFactory } from './appblock-view';
 import type { AppBlockEnvironment } from './appblock-view';
-import { htmlComponentNames, htmlFactories } from './html';
+import { htmlComponentNames, htmlFactories, prepareSelects } from './html';
 import { createMathFactory, ensureMathStyles, renderMarkdownWithMath } from './math';
 import vocabulary from '../vendor/dil/compiler/components.js';
 
@@ -96,7 +96,15 @@ export function createView(container: HTMLElement, options: Options, onEvent: (f
   // Normalize overrides with the same vocabulary used during compilation.
   const resolveName = vocabulary.createNameResolver(Object.keys(options.renderers ?? {}));
   for (const [name, factory] of Object.entries(options.renderers ?? {})) factories[resolveName(name)] = factory;
-  return mountTree(container, null, { factories, onEvent, ...lifecycle, onComponentFailure,
+  const view = mountTree(container, null, { factories, onEvent, ...lifecycle, onComponentFailure,
     onMissingComponent: (tag: string) => report(/^[a-z]/.test(tag) ? 'unsupported-tag' : 'host-component-unavailable', `Unsupported component: <${tag}>`),
   });
+  if (!vocabulary.lookupComponent(options.renderers, 'select')) {
+    const patch = view.update;
+    view.update = (tree: Tree | null) => {
+      prepareSelects(tree);
+      patch(tree);
+    };
+  }
+  return view;
 }

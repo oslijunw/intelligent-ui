@@ -12,7 +12,7 @@
  * the replica lets the host renderer resolve the name instead. Same fallback
  * behaviour, far less machinery.
  */
-const { SHIMS, kindOf, resolutionId } = require('./components');
+const { SHIMS, kindOf, resolutionId, LAYOUT_TAGS } = require('./components');
 const { isExpression, isStatement } = require('./validate');
 const { rewriteStatement } = require('./statements');
 const { parseExpressionAt } = require('acorn');
@@ -21,7 +21,6 @@ const { dependenciesOf } = require('./dependencies');
 // Presentation can fall back to component defaults. A broken data binding
 // must not substitute a made-up measurement or enable a disabled action.
 const OPTIONAL_PROPS = new Set(['label', 'title', 'color', 'background', 'opacity', 'fill', 'stroke', 'className']);
-const LAYOUT_TAGS = new Set(['box', 'row', 'column', 'grid', 'grid-item', 'card']);
 const LAYOUT_PROPS = new Set(['gap', 'padding', 'align', 'justify', 'wrap', 'stack', 'columns',
   'height', 'width', 'minWidth', 'maxWidth', 'aspectRatio', 'shrink', 'flex', 'radius']);
 
@@ -138,7 +137,7 @@ function createGenerator(site = () => 'undefined', options = {}) {
         return `__dilSafe(()=>(__dil.rows((${list})).map((${item})=>__dilSafe(()=>(${body}),null,${site(node.pos, 'iteration')}))),null,${site(node.pos, 'iteration')})`;
       }
       case 'element':
-        if (!node.closed && !node.children.length) return '';
+        if (node.deferred || (!node.closed && !node.children.length)) return '';
         return genElement(node);
       default:
         return ''; // `stmt` is hoisted, not part of the tree

@@ -102,16 +102,23 @@ function compile(source, options = {}) {
     }
   };
   recoverExpressions(nodes);
+  const declared = declarations.map(item => item.code);
+  const implicit = repairUndeclaredState(nodes, declared, options.streaming);
   // Prose is lowered to title/text/list elements for the program; the fallback keeps
   // the original markdown, which is what a non-sandbox client should show anyway.
   const lowered = options.preserveMarkdown ? preserveMarkdown(nodes, source) : lowerMarkdown(nodes);
   const resolveName = createNameResolver(options.componentNames);
-  const normalize = list => {
+  const normalize = (list, inHead = false) => {
     for (const node of list) {
-      if (node.type === 'if') { node.branches.forEach(branch => normalize(branch.body)); continue; }
-      if (node.type === 'each') { normalize(node.body); continue; }
+      if (node.type === 'if') { node.branches.forEach(branch => normalize(branch.body, inHead)); continue; }
+      if (node.type === 'each') { normalize(node.body, inHead); continue; }
       if (node.type !== 'element') continue;
       node.name = resolveName(node.name);
+      if (node.name === 'tr' && !node.attrs.some(a => a.name === 'header')) {
+        const cells = node.children.filter(c => c.name === 'td' || c.name === 'th');
+        if (inHead || (cells.length && cells.every(cell => cell.name === 'th')))
+          node.attrs.push({name:'header', kind:'boolean', value:true, pos:node.pos});
+      }
       // Chart's two existing interfaces are selected by props, never tag casing.
       if (node.name === 'chart' && node.attrs.some(attr => attr.name === 'content')) {
         if (node.attrs.some(attr => attr.name === 'data' || attr.name === 'series')) {
@@ -120,7 +127,7 @@ function compile(source, options = {}) {
           node.children = [{ type: 'text', value: '图表参数冲突：请使用 content 或 data/series。', pos: node.pos, end: node.end }];
         } else node.name = 'Chart';
       }
-      normalize(node.children);
+      normalize(node.children, node.name === 'thead');
     }
   };
   normalize(lowered);
@@ -134,8 +141,6 @@ function compile(source, options = {}) {
       stateKeys: [], requiredComponents: [], fallbackMarkdown: tidyFallback(toFallback(nodes)), proseMarkdown: '', diagnostics };
   }
   const site = (pos, boundary) => JSON.stringify({ ...((options.sourceLocation || ((offset) => lineCol(source, offset)))(pos ?? 0)), boundary });
-  const declared = declarations.map(item => item.code);
-  const implicit = repairUndeclaredState(nodes, declared);
   const statements = [...implicit.statements, ...declared];
   const { tree, constants, components, shimSources, resolutions, invalid } = createGenerator(site,
     { ...options, memoBindings: options.memoize ? immutableBindings(statements) : new Set() }).generate(lowered);

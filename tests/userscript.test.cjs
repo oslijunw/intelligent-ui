@@ -969,6 +969,72 @@ test('a stop button defers completion and a failed memo preserves later controls
   assert.equal(slider.value, '1500');
 });
 
+for (const [url, editor, button] of sites) {
+  test(`native disclosure and DIL controls survive streamed rows on ${url}`, async t => {
+    const p = page(t, 'https://' + url, `<main></main><form>${editor}${button}</form>`);
+    await checkDisclosure(p);
+  });
+}
+
+async function checkDisclosure(p) {
+  const prefix = `// @intelligent-ui
+<section>
+  {@body const [hours,setHours] = DIL.useState(2)}
+  {@body const [power,setPower] = DIL.useState(30)}
+  {@body const [on,setOn] = DIL.useState(true)}
+  <h2>基地运行</h2>
+  <details open><summary>查看明细</summary>
+    <select value={hours} onChange={setHours}>
+      {#each [1,2,3] as n}<option value={n}>{n} 小时</option>{/each}
+    </select>
+    <input type="range" label="功率" min={0} max={50} step={1} value={power} onChange={setPower}>
+    <input type=checkbox checked={on} onChange={setOn}>
+    <table><thead><tr><th>小时</th><th>发电量</th></tr></thead>
+    <tbody><tr><td>第 {hours} 小时</td><td>{on ? hours*power : 0} kWh</td></tr>`;
+  const block = addCode(p,prefix);
+  block.outer.dataset.streaming = 'true';
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  await until(() => root(p).querySelectorAll('.dil-table-row').length === 2);
+  const rootNode=root(p), details=rootNode.querySelector('details'), summary=details.querySelector('summary');
+  const select=details.querySelector('.dil-select select');
+  const slider=details.querySelector('.dil-slider input'), checkbox=details.querySelector('.dil-checkbox input');
+  const output=()=>details.querySelector('[data-d-component="tbody"] .dil-table-cell:last-child').textContent;
+  assert.equal(details.open,true);
+  assert.ok(rootNode.querySelector('.dil-title-xl'));
+  assert.ok(details.querySelector('.dil-table-header'));
+  assert.equal(select.options.length,3);
+  assert.equal(select.parentElement.textContent,select.textContent);
+  assert.equal(output(),'60 kWh');
+  select.value='3';
+  select.dispatchEvent(new p.w.Event('change',{bubbles:true}));
+  await until(() => output()==='90 kWh');
+  slider.value='41';
+  slider.dispatchEvent(new p.w.Event('input',{bubbles:true}));
+  await until(() => output()==='123 kWh');
+  checkbox.click(); await until(() => output()==='0 kWh');
+  checkbox.click(); await until(() => output()==='123 kWh');
+  summary.click();
+  assert.equal(details.open,false);
+  block.code.textContent += '<tr><td>合计</td><td>{hours * power} kWh</td></tr></tbody></table></details></section>';
+  block.outer.dataset.streaming = 'false';
+  await until(() => rootNode.textContent.includes('合计') && rootNode.getAttribute('aria-busy') === 'false');
+  assert.equal(rootNode.querySelector('details'),details);
+  assert.equal(details.open,false);
+  summary.click();
+  assert.equal(details.open,true);
+  assert.equal(details.querySelector('select'),select);
+  assert.equal(select.value,'3');
+  assert.equal(details.querySelector('.dil-slider input'),slider);
+  assert.equal(slider.value,'41');
+  assert.equal(checkbox.checked,true);
+  assert.ok(details.textContent.includes('合计123 kWh'));
+  assert.equal(details.querySelectorAll('.dil-table-row').length,3);
+  assert.equal(rootNode.querySelector('.dil-widget-unresolved'),null);
+  assert.equal(panel(p).querySelector('.error').textContent,'');
+  assert.equal(block.pre.style.display,'none');
+}
+
 test('a bad native chart and a duplicate declaration do not replace live controls or switch to source', async t => {
   const p = page(t, 'https://chat.deepseek.com/a/chat/s/faults');
   const source = `// @intelligent-ui

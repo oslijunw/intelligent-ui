@@ -1,6 +1,20 @@
 :host { font: inherit; color: inherit; }
 .dil-root { font: inherit; min-width: 0; max-width: 100%; overflow-wrap: anywhere; container: iui / inline-size; }
 .dil-root svg:not(.dil-chart-svg) { max-width: 100%; }
+.dil-root details.dil-card { display: block; }
+.dil-root details.dil-card[open] > * + * { margin-top: 10px; }
+.dil-root summary.dil-title { display: flex; align-items: center; gap: 10px; list-style: none; cursor: pointer; border-radius: 4px; }
+.dil-root summary.dil-title::-webkit-details-marker { display: none; }
+.dil-root summary.dil-title::before { content: ""; width: 7px; height: 7px; flex: none; margin-inline: 2px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+.dil-root details[open] > summary.dil-title::before { transform: rotate(45deg); }
+.dil-root summary.dil-title:hover { color: var(--dil-text-secondary); }
+.dil-root summary.dil-title:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.dil-root :is(figure, blockquote, dl, dd) { margin-inline: 0; margin-bottom: 0; }
+.dil-root blockquote { padding-inline-start: 12px; border-inline-start: 3px solid var(--dil-border-strong); color: var(--dil-text-secondary); }
+.dil-root :is(figcaption, dt, dd) { margin-top: 6px; }
+.dil-root mark { color: inherit; background: var(--dil-sunken); font-weight: 600; border-radius: 4px; padding-inline: 3px; }
+.dil-root .dil-table > [role=rowgroup]:not(:last-child) > .dil-table-row:last-child { border-bottom: 1px solid var(--dil-border); }
 .iui-diagram { display: block; width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
 .iui-diagram > svg { display: block; }
 .iui-diagram:focus-visible { outline: none; box-shadow: var(--dil-focus); }

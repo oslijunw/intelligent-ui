@@ -1,4 +1,5 @@
 'use strict';
+const { HTML_LAYOUT, HTML_HEADINGS } = require('./components');
 /**
  * The degraded rendering: a static markdown projection of the source, for clients
  * without a sandbox (and for search snippets). Nothing is executed, so dynamic
@@ -40,9 +41,12 @@ function elementFallback(node, ctx) {
     const fence = '`'.repeat(size);
     return node.inline ? `${fence} ${value} ${fence}` : `\n\n${fence}\n${value}\n${fence}\n\n`;
   }
+  if (Object.hasOwn(HTML_HEADINGS, node.name)) return `\n\n${'#'.repeat(Number(node.name[1]))} ${inner()}\n\n`;
+  if (HTML_LAYOUT.includes(node.name)) return `\n\n${inner()}\n\n`;
   switch (node.name) {
-    case 'br': return ctx.tableCell ? ' / ' : '  \n';
-    case 'div': case 'p': return `\n\n${inner()}\n\n`;
+    case 'br': return ctx.tableCell ? ' / ' : ' '.repeat(2) + '\n';
+    case 'div': case 'p': case 'details': case 'blockquote': case 'figure': return `\n\n${inner()}\n\n`;
+    case 'summary': case 'figcaption': case 'dt': case 'dd': return `\n${inner()}\n`;
     case 'span': case 'b': case 'strong': case 'i': case 'em':
     case 'small': case 'sub': case 'sup': case 'a':
       return toFallback(node.children, ctx);
@@ -58,7 +62,7 @@ function elementFallback(node, ctx) {
         return '\n' + '  '.repeat(ctx.listDepth || 0) + prefix + toFallback(child.children, { ...ctx, listDepth: (ctx.listDepth || 0) + 1 }).trim();
       }).join('') + '\n\n';
     }
-    case 'li': return `\n- ${inner()}`;
+    case 'li': case 'option': return `\n- ${inner()}`;
     case 'title': return `\n\n## ${inner()}\n\n`;
     case 'caption': return `\n${inner()}\n`;
     case 'badge': return ` ${inner()} `;
@@ -67,6 +71,8 @@ function elementFallback(node, ctx) {
     case 'list': return `\n${toFallback(node.children, ctx)}\n`;
     case 'list-item': return `\n${'  '.repeat(ctx.listDepth)}- ${inner()}`;
     case 'table-row': return `| ${columnize(node)} |`;
+    case 'tr': return `\n| ${columnize(node)} |\n`;
+    case 'thead': case 'tbody': case 'tfoot': return toFallback(node.children, ctx);
     case 'chart':
     case 'pie-chart':
     case 'Chart':
@@ -116,7 +122,7 @@ function tidyFallback(md) {
 
 function columnize(row) {
   return row.children
-    .filter((c) => c.type === 'element' && c.name === 'table-cell')
+    .filter((c) => c.type === 'element' && ['table-cell', 'td', 'th'].includes(c.name))
     .map((c) => toFallback(c.children, { tableCell: true }).trim())
     .join(' | ');
 }

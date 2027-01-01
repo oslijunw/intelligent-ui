@@ -49,7 +49,7 @@ const notices = await Promise.all([
 const licenses = notices.join('\n\n');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const manifest = {
-  protocolVersion: 'dil-1', catalogVersion: '5', components: componentNames,
+  protocolVersion: 'dil-1', catalogVersion: '6', components: componentNames,
   source: 'Disdjj/intelligent-ui-demo@33297b8629c82fa5b7cc15dcd157ce90821463f3',
   files: {},
 };

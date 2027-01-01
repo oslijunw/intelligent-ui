@@ -17,10 +17,10 @@
 const { splitStatements, statementParts, rewriteStatement, declarationIssue, declarationNames } = require('./statements');
 const { isExpression, isStatement } = require('./validate');
 const { readBalanced } = require('./scanner');
+const { LAYOUT_TAGS, HTML_HEADINGS } = require('./components');
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
-const LAYOUT = new Set(['column', 'card', 'box', 'row', 'grid', 'grid-item']);
-const TEXT = new Set(['title', 'caption', 'label', 'text', 'badge', 'bold']);
+const TEXT = new Set(['title', 'caption', 'label', 'text', 'badge', 'bold', 'summary', ...Object.keys(HTML_HEADINGS)]);
 const OPAQUE = new Set(['code', 'pre', 'code-block', 'AppBlock']);
 
 // Source positions always refer to the original input. Never reparse a string
@@ -81,8 +81,18 @@ function prepareDocument(nodes, source, options, issues) {
         if (svg || node.name === 'svg') {
           visit(node.children, scope !== document && node.name === 'g' ? scope : null, false, true);
         } else {
+          // Resolve before implicit state repair so range and checkbox use
+          // the same initial values as their explicit DIL counterparts.
+          if (builtin && node.name === 'input') {
+            const attr = node.attrs.find(a => a.name === 'type' && (a.kind === 'string' || a.kind === 'raw'));
+            const type = attr?.value.toLowerCase();
+            if (type === 'range' || type === 'checkbox' || type === 'radio') {
+              node.name = type === 'range' ? 'slider' : type;
+              node.attrs = node.attrs.filter(a => a !== attr);
+            }
+          }
           if (builtin && TEXT.has(node.name)) textContent(node, source, issues);
-          visit(node.children, builtin && LAYOUT.has(node.name) ? scope : null);
+          visit(node.children, builtin && LAYOUT_TAGS.has(node.name) ? scope : null);
         }
       }
     }
@@ -94,6 +104,34 @@ function prepareDocument(nodes, source, options, issues) {
 /** Every identifier a set of statements declares (`const a`, `[a,setA]`, `function f`). */
 function declaredNames(statements) {
   return new Set(statements.flatMap(declarationNames));
+}
+
+// Mirror the initial selection of an unbound HTML select. A synthesized hook
+// runs before declarations, so only visit static groups and read literals.
+function optionSeed(children) {
+  function literal(node, name) {
+    const attr = node.attrs.find(a => a.name === name);
+    if (!attr || attr.kind === 'boolean' || attr.kind === 'string') return attr?.value;
+    try { return JSON.parse(attr.value); } catch { return undefined; }
+  }
+  let first, selected;
+  function visit(nodes, disabled) {
+    for (const node of nodes) {
+      if (node.type !== 'element' || literal(node, 'hidden')) continue;
+      const unavailable = disabled || literal(node, 'disabled');
+      if (node.name === 'optgroup') visit(node.children, unavailable);
+      if (node.name !== 'option') continue;
+      const text = node.children.every(c => c.type === 'text') ? node.children.map(c => c.value).join('').trim() : '';
+      const label = literal(node, 'label');
+      const value = node.attrs.some(a => a.name === 'value') ? literal(node, 'value') :
+        text || (['string','number','boolean'].includes(typeof label) ? String(label) : '');
+      if (!['string','number','boolean'].includes(typeof value)) continue;
+      if (!unavailable && first === undefined) first = value;
+      if (literal(node, 'selected')) selected = value;
+    }
+  }
+  visit(children, false);
+  return JSON.stringify(selected ?? first ?? '');
 }
 
 /** Initial value for a control whose state was never declared. */
@@ -114,6 +152,7 @@ function seedFor(node) {
       return `__dilSafe(()=>(${o}[0]?.value ?? ${o}[0]),"")`;
     }
   }
+  if (node.name === 'select' && !options) return optionSeed(node.children);
   if (node.name === 'checkbox' || node.name === 'switch') return 'false';
   if (node.name === 'slider') {
     const min = attr('min');
@@ -148,12 +187,18 @@ function controlPairs(nodes, out = []) {
  * @returns {{ statements: string[], repairs: object[] }} statements to prepend, and
  *          diagnostics describing them
  */
-function repairUndeclaredState(nodes, statements) {
+function repairUndeclaredState(nodes, statements, streaming = false) {
   const declared = declaredNames(statements);
   const added = [];
   const repairs = [];
   for (const { name, setter, node } of controlPairs(nodes)) {
     if (declared.has(name) || declared.has(setter)) continue;
+    // A later <option selected> can still change the default. Once a named
+    // hook exists, subsequent revisions rightly preserve its current value.
+    if (streaming && node.name === 'select' && !node.closed && !node.attrs.some(a => a.name === 'options')) {
+      node.deferred = true;
+      continue;
+    }
     declared.add(name);
     declared.add(setter);
     // the control may still be streaming (`options={[{"la`): a seed that does not

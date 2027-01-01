@@ -8,6 +8,23 @@
  *              `appData.opGenui.componentResults[__resolutionId]`
  */
 
+// Shared by the parser, declaration pass and DOM registry. Only the names in
+// this vocabulary may create a native HTML element; attributes stay opt-in.
+const HTML_TEXT = Object.freeze([
+  'div', 'span', 'p', 'b', 'strong', 'i', 'em', 'small', 'sub', 'sup',
+  'abbr', 'bdi', 'bdo', 'cite', 'data', 'del', 'dfn', 'ins', 'kbd', 'mark',
+  'q', 'ruby', 'rt', 'rp', 's', 'samp', 'time', 'u', 'var', 'address',
+  'blockquote', 'figure', 'figcaption', 'dl', 'dt', 'dd',
+]);
+const HTML_LAYOUT = Object.freeze(['section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'hgroup']);
+const LAYOUT_TAGS = new Set(['column', 'card', 'box', 'row', 'grid', 'grid-item',
+  ...HTML_LAYOUT, 'div', 'details', 'figure', 'blockquote', 'dl', 'dd']);
+const HTML_HEADINGS = Object.freeze({ h1: '2xl', h2: 'xl', h3: 'lg', h4: 'md', h5: 'sm', h6: 'xs' });
+const HTML_NAMES = Object.freeze([
+  ...HTML_TEXT, ...HTML_LAYOUT, ...Object.keys(HTML_HEADINGS),
+  'br', 'hr', 'img', 'a', 'ul', 'ol', 'li', 'wbr', 'details', 'summary',
+  'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'option', 'optgroup',
+]);
 const INTRINSIC = new Set([
   'box', 'row', 'column', 'grid', 'grid-item', 'card', 'divider', 'spacer',
   'text', 'title', 'caption', 'bold', 'label', 'code', 'icon', 'badge',
@@ -16,8 +33,7 @@ const INTRINSIC = new Set([
   'list', 'list-item', 'progress', 'chart', 'pie-chart', 'image', 'link',
   'pre', 'spinner', 'switch', 'form', 'math', 'audio', 'video', 'app',
   'svg', 'g', 'rect', 'circle', 'ellipse', 'line', 'path', 'polyline', 'polygon', 'svg-text', 'tspan',
-  'div', 'span', 'p', 'b', 'strong', 'i', 'em', 'small', 'sub', 'sup',
-  'br', 'hr', 'img', 'a', 'ul', 'ol', 'li',
+  ...HTML_NAMES,
   'code-block', 'markdown-break', 'markdown-em', 'markdown-del', 'markdown-fragment',
 ]);
 
@@ -120,4 +136,5 @@ function resolutionId(name, index) {
 }
 
 module.exports = { INTRINSIC, SHIMS, isIntrinsic, kindOf, widgetType, resolutionId,
+  HTML_NAMES, HTML_TEXT, HTML_LAYOUT, HTML_HEADINGS, LAYOUT_TAGS,
   canonicalName, createNameResolver, assertUniqueNames, registerHostName, lookupComponent };
