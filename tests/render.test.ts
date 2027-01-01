@@ -21,6 +21,58 @@ beforeEach(() => { container = document.createElement('div'); document.body.appe
 afterEach(() => { views.forEach(view => view.destroy()); container.remove(); vi.restoreAllMocks(); });
 
 describe('simple and complex interactive scenes', () => {
+  it('keeps sibling DOM on factory, update and cleanup failures and retries a repaired component', async () => {
+    const diagnostics: any[] = [];
+    const view = create({ onDiagnostic: d => { diagnostics.push(d); }, renderers: {
+      Broken: (props) => {
+        if (props.mode === 'create') throw Error('private factory detail');
+        const node = document.createElement('strong');
+        return {node,update(next) {
+          if (next.mode === 'update') throw Error('private update detail');
+          node.textContent = '成功';
+        }, destroy() { throw Error('private cleanup detail'); }};
+      },
+    }});
+    const source = (mode: string) => `{@body const [n,setN]=DIL.useState(1)}
+<column><input value={n}/><Broken mode="${mode}"/><button onClick={()=>setN(n+1)}>后文{n}</button></column>`;
+    await update(view, source('create'));
+    const field = shadow().querySelector('input')!, button = shadow().querySelector('button')!;
+    expect(button).toBeTruthy();
+    expect(shadow().querySelectorAll('[data-dil-unavailable]')).toHaveLength(1);
+    field.focus();
+    await update(view,source('ok'));
+    expect(shadow().querySelector('strong')?.textContent).toBe('成功');
+    await update(view,source('update'));
+    expect(shadow().activeElement).toBe(field);
+    expect(shadow().querySelector('button')).toBe(button);
+    button.click(); await flush();
+    expect(button.textContent).toBe('后文2');
+    expect(diagnostics.filter(d => d.code === 'component_failed').map(d => d.stage))
+      .toEqual(expect.arrayContaining(['create','update','destroy']));
+    expect(JSON.stringify(diagnostics)).not.toMatch(/private|Broken/);
+    await update(view,source('ok'));
+    expect(shadow().querySelectorAll('[data-dil-unavailable]')).toHaveLength(0);
+    expect(shadow().querySelectorAll('strong')).toHaveLength(1);
+    expect(shadow().querySelector('input')).toBe(field);
+  });
+
+  it('filters malformed chart rows and series, keeping a local placeholder for unusable charts', async () => {
+    const view = create();
+    await update(view, `<column><title>标题</title>
+<chart xAxis={{dataKey:"hour"}} series={[null,{dataKey:"load",type:"line"}]} data={[{hour:0,load:5},null,{hour:2,load:9}]}/>
+<pie-chart data={[null,{label:"一",value:2}]}/><chart data={[null]}/><button>后文</button></column>`);
+    expect(shadow().querySelectorAll('.dil-chart-dot')).toHaveLength(2);
+    expect(shadow().querySelectorAll('.dil-chart-slice')).toHaveLength(1);
+    expect(shadow().querySelector('[data-dil-unavailable]')?.textContent).toBe('图表暂时不可用');
+    expect(shadow().querySelector('button')?.textContent).toBe('后文');
+    await update(view, '<Chart content={{chartType:"bar",data:[null,{name:"A",value:3}]}}/><Chart content={{chartType:"line",data:[null]}}/>');
+    expect(shadow().querySelectorAll('.dil-chart-bar')).toHaveLength(1);
+    expect(shadow().querySelectorAll('[data-dil-unavailable]')).toHaveLength(1);
+    await update(view,'<chart data={[{name:"B",value:5}]}/><text>正常</text>');
+    expect(shadow().querySelector('[data-dil-unavailable]')).toBeNull();
+    expect(shadow().querySelectorAll('.dil-chart-bar')).toHaveLength(1);
+  });
+
   it('preserves live controls while casing changes and applies folded policies and overrides', async () => {
     const onAction = vi.fn(), onError = vi.fn();
     const view = create({ onAction, onError, componentPolicy: { SLIDER: 'hide' }, renderers: {

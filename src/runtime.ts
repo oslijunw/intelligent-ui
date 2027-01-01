@@ -36,7 +36,7 @@ export class MessageRuntime {
   private initialStateConsumed = false;
   private appBlockSources = new Map<string, AppBlockSource>();
   private lifetime = new AbortController();
-  private eventPending = false;
+  private pendingEdits: Array<(() => void) | undefined> = [];
   private retainedAfterError = false;
   private destroyed = false;
   private sourceVersion = 0;
@@ -62,7 +62,7 @@ export class MessageRuntime {
     this.motion?.destroy(); this.motion = undefined;
     this.view?.destroy(); this.view = undefined;
     this.timeline = undefined;
-    this.tree = null; this.state = {}; this.runnerCreated = false; this.eventPending = false;
+    this.tree = null; this.state = {}; this.runnerCreated = false; this.pendingEdits.length = 0;
     this.retainedAfterError = false;
     this.appBlockSources.clear();
     this.compiled = undefined;
@@ -139,6 +139,13 @@ export class MessageRuntime {
       this.diagnostics.emit({ phase: 'render', level: 'info', code: 'display_mode', action: mode }, this.context());
       this.renderStatic(mode === 'fallback' ? this.compiled.fallbackMarkdown : this.compiled.proseMarkdown); return;
     }
+    if (this.compiled.diagnostics.some(issue => issue.code === 'invalid_program')) {
+      // The compiler also returns a text-only program for standalone callers.
+      // Sending that to the live runner would replace its working event table.
+      this.recover(this.context());
+      this.compiled = undefined;
+      return;
+    }
     if (!message.text.trim()) {
       this.container.replaceChildren();
       return;
@@ -166,7 +173,7 @@ export class MessageRuntime {
           if (revision !== this.revision || this.destroyed) return;
           const context = this.context(snapshot.diagnostics);
           if (context.sourceVersion < this.sourceVersion && snapshot.reason !== 'event') return;
-          if (snapshot.reason === 'event') this.eventPending = false;
+          if (snapshot.reason === 'event') this.pendingEdits.shift();
           if (snapshot.error || !snapshot.tree) this.timeline?.fail();
           if (snapshot.error) {
             this.report('render-error', snapshot.error.message, undefined, context);
@@ -192,13 +199,24 @@ export class MessageRuntime {
           this.options.onStateChange?.({ messageId: this.current!.messageId, state: structuredClone(this.state), signal: this.lifetime.signal });
         },
         onAction: (action: UIAction, state: Record<string, unknown>) => {
-          if (revision === this.revision && this.eventPending && !this.destroyed) void this.dispatch(action, state);
+          if (revision === this.revision && this.pendingEdits.length && !this.destroyed) void this.dispatch(action, state);
         },
         onFailure: (error: any, stage?: string, context?: Partial<DiagnosticContext>) => {
           if (revision !== this.revision || this.destroyed) return;
           const failed = this.context(context);
+          const restore = stage === 'event' ? this.pendingEdits.shift() : undefined;
+          if (stage === 'timeout' || stage === 'quarantine') this.pendingEdits.length = 0;
           if (failed.sourceVersion < this.sourceVersion) {
             this.diagnostics.error('sandbox-error', failed, stage);
+            return;
+          }
+          if (stage === 'event') {
+            // Restore controlled input values without stopping an unrelated
+            // animation or remounting the last successful component tree.
+            restore?.();
+            if (this.tree && this.view) this.paint(true);
+            this.report('sandbox-error', String(error?.message ?? error), stage, failed);
+            this.recover(failed);
             return;
           }
           this.timeline?.fail(stage === 'timeout');
@@ -238,9 +256,9 @@ export class MessageRuntime {
     this.container.querySelector('[data-iui-loading]')?.remove();
     if (!this.motion) this.motion = new MotionController(this.container, this.options.motion, message => this.report('motion-error', message));
     this.timeline ??= new Timeline(this.container, seconds => this.sandbox?.timelineFrame(seconds));
-    if (!this.view) this.view = createView(this.container, this.options, (fn, args) => {
+    if (!this.view) this.view = createView(this.container, this.options, (fn, args, info) => {
       this.motion?.interact();
-      this.eventPending = true;
+      this.pendingEdits.push(info?.restore);
       this.sandbox?.trigger(fn, args);
     }, this.motion.lifecycle, error => this.report('markdown-render-error', String(error)), (code, error) => this.report(code, String(error)), {
       getSource: ref => this.appBlockSources.get(ref),
@@ -249,11 +267,11 @@ export class MessageRuntime {
         return this.dispatch({ type: 'continue_conversation', params: { text: request.text }, state,
           messageId: this.current!.messageId, signal: request.signal }, state, request.signal);
       },
-    }, this.timeline);
+    }, this.timeline, stage => this.diagnostics.component(stage, this.paintedContext ?? this.context()));
     if (!playback) this.motion.beforeUpdate();
     this.view.update(applyPolicy(this.tree, this.options, 0, { value: 0 }, event => this.diagnostics.emit(event, this.paintedContext ?? this.context())));
     this.didPaint();
-    if (this.retainedAfterError && this.paintedContext?.sourceVersion === this.sourceVersion) {
+    if (!playback && this.retainedAfterError && this.paintedContext?.sourceVersion === this.sourceVersion) {
       this.retainedAfterError = false;
       this.diagnostics.emit({ phase: 'render', level: 'info', code: 'render_recovered', action: 'recovered' }, this.paintedContext);
     }
@@ -263,6 +281,7 @@ export class MessageRuntime {
 
   private recover(context: DiagnosticContext) {
     this.retainedAfterError = true;
+    this.container.setAttribute('aria-busy', String(Boolean(this.current?.streaming)));
     // Static Markdown may have painted without returning a cleanup callback.
     if (this.tree || this.preserving || (this.container.hasChildNodes() && !this.container.querySelector('[data-iui-loading]'))) {
       this.diagnostics.emit({ phase: 'render', level: 'warn', code: 'render_recovery', action: 'retained' }, context);

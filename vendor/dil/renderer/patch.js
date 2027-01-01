@@ -41,11 +41,15 @@ export function flatten(nodes, out = []) {
 }
 
 export function createPatcher(factories, ctx) {
+  function cleanup(fn) {
+    try { fn(); } catch { ctx.onComponentFailure?.('destroy'); }
+  }
   function release(record) {
-    if (!record.text) ctx.onRemove?.(record.node);
+    if (record.failed) return;
+    if (!record.text) cleanup(() => ctx.onRemove?.(record.node));
     for (const child of record.children || []) release(child);
-    record.handle?.destroy?.();
     for (const binding of Object.values(record.handle?.bound || {})) record.node.removeEventListener(binding.type, binding.listener);
+    if (record.handle?.destroy) cleanup(() => record.handle.destroy());
   }
   function createHandle(tag, props) {
     const withTag = { ...props, __tag: tag };
@@ -57,6 +61,7 @@ export function createPatcher(factories, ctx) {
 
   /** Wire `on*` props to DOM listeners, reusing listeners whose fnId is unchanged. */
   function bindEvents(handle, props) {
+    handle.controlledValue = props.value;
     const bound = handle.bound || (handle.bound = {});
     const override = {};
     for (const [domType, prop] of Object.entries(handle.events || {})) override[prop] = domType;
@@ -74,9 +79,24 @@ export function createPatcher(factories, ctx) {
         if (type === 'submit') ev.preventDefault();
         // the handler lives in the sandbox, so the *value* travels with the event:
         // `setChannel` must be called as `setChannel(newValue)`
-        const value = handle.readValue ? handle.readValue(ev) : ev.target && 'value' in ev.target ? ev.target.value : undefined;
+        let value;
+        try { value = handle.readValue ? handle.readValue(ev) : ev.target && 'value' in ev.target ? ev.target.value : undefined; }
+        catch { ctx.onComponentFailure?.('read'); return; }
         if (handle.readValue && value === undefined && type === 'click' && prop === 'onChange') return; // click between segments
-        ctx.onEvent(fnId, [value], { type: ev.type, value });
+        // Normal paints leave focused inputs alone to preserve the caret.
+        // On a rejected edit, restore only the field that caused the event
+        // and only when the user hasn't already typed a different value.
+        const field = ev.target;
+        let restore;
+        if (type === 'input' && ['input', 'textarea', 'slider'].includes(handle.tag)
+            && field?.matches?.('input,textarea') && handle.controlledValue !== undefined) {
+          const entered = field.value;
+          restore = () => {
+            if (field.isConnected && field.value === entered && handle.node.contains(field))
+              field.value = String(handle.controlledValue ?? '');
+          };
+        }
+        ctx.onEvent(fnId, [value], { type: ev.type, value, restore });
       };
       handle.node.addEventListener(type, listener);
       bound[prop] = { fnId, type, listener };
@@ -101,7 +121,17 @@ export function createPatcher(factories, ctx) {
   }
 
   function sameShape(rec, entry) {
+    if (rec.failed) return false; // Retry the real factory on the next snapshot.
     return isText(entry) ? rec.text : !rec.text && rec.handle.tag === entry.t;
+  }
+
+  function unavailable(container, entry) {
+    const doc = container.ownerDocument;
+    const svg = container.namespaceURI === 'http://www.w3.org/2000/svg';
+    const node = svg ? doc.createElementNS(container.namespaceURI, 'g') : doc.createElement('span');
+    node.setAttribute('data-dil-unavailable', '');
+    if (!svg) node.textContent = entry.t === 'chart' || entry.t === 'pie-chart' ? '图表暂时不可用' : '组件暂时不可用';
+    return { failed: true, node, key: entry.p?.key };
   }
 
   function patchChildren(container, records, entries, parentIdentity = 'root') {
@@ -121,15 +151,22 @@ export function createPatcher(factories, ctx) {
     // is needlessly reinserted ahead of rows that are about to disappear, reloading it.
     for (const rec of records) if (!used.has(rec)) { release(rec); if (rec.node.parentNode === container) container.removeChild(rec.node); }
     plan.forEach(({ entry, i, identity, old }) => {
-      if (old) {
-        update(old, entry, identity);
-        next.push(old);
-      } else {
-        const made = create(entry);
-        update(made, entry, identity);
-        next.push(made);
+      let record = old;
+      try {
+        if (!record) record = create(entry);
+        update(record, entry, identity);
+      } catch {
+        // Discard any partially updated handle and its listeners. Keep its
+        // slot so the following unkeyed controls retain their DOM and focus.
+        ctx.onComponentFailure?.(record ? 'update' : 'create');
+        if (record) {
+          release(record);
+          if (record.node.parentNode === container) container.removeChild(record.node);
+        }
+        record = unavailable(container, entry);
       }
-      const node = next[next.length - 1].node;
+      next.push(record);
+      const node = record.node;
       if (container.childNodes[i] !== node) {
         const before = container.childNodes[i] || null;
         if (typeof container.moveBefore === 'function' && node.isConnected && container.isConnected) {
@@ -137,7 +174,7 @@ export function createPatcher(factories, ctx) {
           catch { container.insertBefore(node, before); }
         } else container.insertBefore(node, before);
       }
-      if (!old) {
+      if (!old && !record.failed) {
         if (!isText(entry)) ctx.onMount?.(node, identity, entry.t);
       }
     });

@@ -18,9 +18,12 @@ const { rewriteStatement } = require('./statements');
 const { parseExpressionAt } = require('acorn');
 const { dependenciesOf } = require('./dependencies');
 
-// A bad decoration can be omitted. Keep the element guard for data, geometry,
-// event handlers and control values where inventing a default changes meaning.
+// Presentation can fall back to component defaults. A broken data binding
+// must not substitute a made-up measurement or enable a disabled action.
 const OPTIONAL_PROPS = new Set(['label', 'title', 'color', 'background', 'opacity', 'fill', 'stroke', 'className']);
+const LAYOUT_TAGS = new Set(['box', 'row', 'column', 'grid', 'grid-item', 'card']);
+const LAYOUT_PROPS = new Set(['gap', 'padding', 'align', 'justify', 'wrap', 'stack', 'columns',
+  'height', 'width', 'minWidth', 'maxWidth', 'aspectRatio', 'shrink', 'flex', 'radius']);
 
 function validEachBinding(binding) {
   const source = `(${binding}) => null`;
@@ -181,7 +184,7 @@ function createGenerator(site = () => 'undefined', options = {}) {
     }
   };
 
-  const genProp = (attr, kind) => {
+  const genProp = (attr, kind, tag) => {
     const key = JSON.stringify(attr.name);
     switch (attr.kind) {
       case 'boolean':
@@ -191,11 +194,14 @@ function createGenerator(site = () => 'undefined', options = {}) {
       case 'raw':
         return `${key}:${expr(attr.value, attr.pos)}`;
       default: {
-        const value = expr(attr.value.trim() || 'undefined', attr.pos, 'undefined', 'attribute');
+        const fallback = attr.name === 'disabled' || attr.name === 'hidden' ? 'true'
+          : /^on[A-Z]/.test(attr.name) ? '__dil.invalidEvent' : 'undefined';
+        const value = expr(attr.value.trim() || 'undefined', attr.pos, fallback, 'attribute');
         // shim props are evaluated eagerly inside the shim, so guard them like the artifact
         if (kind === 'shim') return `${key}:__dilSafe(()=>(${value}),void 0,${site(attr.pos, 'expression')})`;
-        if (OPTIONAL_PROPS.has(attr.name) && isDynamic(attr)) {
-          return `${key}:__dilSafe(()=>(${value}),void 0,${site(attr.pos, 'attribute')})`;
+        if (isDynamic(attr) && (OPTIONAL_PROPS.has(attr.name) || (LAYOUT_TAGS.has(tag) && LAYOUT_PROPS.has(attr.name))
+            || (attr.name === 'data' && (tag === 'chart' || tag === 'pie-chart')) || fallback !== 'undefined')) {
+          return `${key}:__dilSafe(()=>(${value}),${fallback},${site(attr.pos, 'attribute')})`;
         }
         return `${key}:${hoistable(value) ? constant(JSON.parse(value)) : value}`;
       }
@@ -219,7 +225,7 @@ function createGenerator(site = () => 'undefined', options = {}) {
       // Prose revisions change data, not the executable program. Keeping their
       // source in the constant pool also lets the Worker reuse its JS factory.
       if (options.memoize && node.name === 'markdown-fragment' && a.name === 'source' && a.kind === 'string') props.push(`"source":${constant(a.value)}`);
-      else props.push(genProp(a, kind));
+      else props.push(genProp(a, kind, node.name));
     }
 
     const tag = kind === 'shim' ? SHIMS[node.name].fn : JSON.stringify(node.name);

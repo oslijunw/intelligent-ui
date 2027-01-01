@@ -71,8 +71,8 @@ function isIntrinsic(name) {
  */
 const CHART_SHIM = `function DilChartContentPropShim({content=undefined,fallback=null}){
 const c = __dilSafe(()=>(content ?? {}),{});
-const data = __dilSafe(()=>(Array.isArray(c.data) && c.data.every(r=>r && typeof r==="object" && !Array.isArray(r)) ? c.data : []),[]);
-const valid = __dilSafe(()=>(["bar","line","pie","scatter"].includes(c.chartType) && data.length>0),false);
+const data = __dilSafe(()=>(Array.isArray(c.data) ? c.data.filter(r=>r && typeof r==="object" && !Array.isArray(r)) : []),[]);
+const valid = __dilSafe(()=>(["bar","line","pie","scatter"].includes(c.chartType) && (data.length>0 || fallback==null)),false);
 const raw = __dilSafe(()=>(Array.isArray(c.series) ? c.series.filter(s=>s && typeof s.dataKey==="string") : []),[]);
 const series = __dilSafe(()=>((raw.length ? raw : [{dataKey:"value"}]).map(s=>({type:c.chartType,dataKey:s.dataKey,label:s.label ?? s.dataKey,stack:s.stack,valuePrefix:s.valuePrefix,valueSuffix:s.valueSuffix}))),[]);
 const xKey = __dilSafe(()=>(typeof c.xKey==="string" ? c.xKey : "name"),"name");

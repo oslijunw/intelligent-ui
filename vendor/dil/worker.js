@@ -57,6 +57,7 @@
     // Fixed, bounded records only. Never serialize an exception, expression or state.
     function reportEvaluation(site) {
       evaluationFailures++;
+      if (hooks && site && site.boundary === 'statement') hooks.bindingFailed = true;
       if (!diagnosticContext.enabled) return;
       var boundary = site && ['expression', 'element', 'statement', 'condition', 'iteration', 'memo', 'attribute'].includes(site.boundary) ? site.boundary : 'expression';
       var location = site && Number.isSafeInteger(site.line) && site.line > 0 && Number.isSafeInteger(site.column) && site.column > 0
@@ -111,6 +112,7 @@
     /** After a render, report keyed state once if anything keyed changed. */
     var stateReported = false;
     var handlingEvent = false;
+    var eventActions = null;
     var timelineSeconds = 0, renderingFrame = false;
     function flushStateChange() {
       if (!stateDirty || !onStateChange) return;
@@ -163,7 +165,9 @@
         stateSlots.set(key, value);
         emitDiagnostic && emitDiagnostic('state', 'changed', { key: key });
         if (key.slice(0, 2) === 'k:') stateDirty = true;
-        scheduleRender('setState');
+        // invoke() renders once after the complete handler. A queued second
+        // render would publish partial changes even when the handler throws.
+        if (!handlingEvent) scheduleRender('setState');
       };
       setterKeys.set(setter, key);
       return [stateSlots.get(key), setter];
@@ -246,30 +250,34 @@
     var __dil = {
       Fragment: FRAGMENT,
       jsx: DIL.jsx,
-      compute: function (evaluate, site) {
+      invalidEvent: Symbol('invalidEvent'),
+      compute: function (evaluate, site, kind) {
         var slot = hooks.index;
         try { return evaluate(); }
         catch (err) {
+          var memo = kind === 'Memo' || kind === 'Callback' || !kind;
           var key = 'm:' + slot;
           // A bad animation frame must still roll back to the last good time.
-          if (renderingFrame && stateSlots.has(key)) throw err;
+          if (renderingFrame && memo && stateSlots.has(key)) throw err;
           // A dependency may have thrown before useMemo reserved its slot.
           // Do not reuse an old result or shift the hooks that follow.
           hooks.index = slot + 1;
-          stateSlots.delete(key);
-          hooks.memoFailed = true;
-          reportEvaluation({ boundary: 'memo', line: site && site.line, column: site && site.column });
-          return undefined;
+          if (memo) stateSlots.delete(key);
+          hooks.bindingFailed = true;
+          reportEvaluation({ boundary: memo ? 'memo' : 'statement', line: site && site.line, column: site && site.column });
+          // Do not initialize a broken binding or publish a fabricated value.
+          // A later source revision can initialize this same slot normally.
+          return kind === 'State' ? [] : undefined;
         }
       },
       text: function (evaluate, fallback, site) {
         try {
           var value = evaluate();
-          if (hooks.memoFailed && (value === undefined || (typeof value === 'number' && !Number.isFinite(value)))) return '—';
+          if (hooks.bindingFailed && (value === undefined || (typeof value === 'number' && !Number.isFinite(value)))) return '—';
           return value;
         } catch (_) {
           reportEvaluation(site);
-          return hooks.memoFailed ? '—' : fallback;
+          return hooks.bindingFailed ? '—' : fallback;
         }
       },
       rows: function (list) {
@@ -281,7 +289,7 @@
         return list;
       },
       memo: function (key, readDependencies, evaluate, setterDependencies) {
-        if (hooks.memoFailed) return evaluate();
+        if (hooks.bindingFailed) return evaluate();
         var deps;
         try { deps = readDependencies(); } catch (_) { return evaluate(); }
         // Mutable objects, getters, and unknown function closures cannot be
@@ -347,11 +355,15 @@
         return serialize(type(node.props), depth + 1);
       }
 
-      var props = {};
+      var props = {}, invalidEvent = false;
       var src = node.props || {};
       for (var key in src) {
         if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
         var v = src[key];
+        if (/^on[A-Z]/.test(key) && (v === __dil.invalidEvent || (v === undefined && hooks.bindingFailed))) {
+          invalidEvent = true;
+          continue;
+        }
         if (typeof v === 'function') {
           var id = 'fn' + ++fnSeq;
           fnTable.set(id, v);
@@ -363,6 +375,7 @@
         }
       }
 
+      if (invalidEvent) props.disabled = true;
       var out = [];
       for (var m = 0; m < node.children.length; m++) {
         var child = serialize(node.children[m], depth + 1);
@@ -376,7 +389,7 @@
     function renderPass() {
       if (!program) return null;
       var previousHandlers = fnTable, previousSeq = fnSeq;
-      hooks = { index: 0, constants: constants, appData: appData, fixedNow: 0, memoFailed: false };
+      hooks = { index: 0, constants: constants, appData: appData, fixedNow: 0, bindingFailed: false };
       root = null;
       pendingEffects = [];
       fnTable = new Map();
@@ -480,19 +493,32 @@
       invoke: function (fnId, args) {
         var fn = fnTable.get(fnId);
         if (!fn) return { ok: false, error: 'unknown handler ' + fnId };
+        // Setters use immutable replacements. Keep their old slots until the
+        // synchronous handler and render have both succeeded. Do not forward
+        // host actions before that point: a caller cannot undo them later.
+        var before = stateSlots, dirty = stateDirty, length = stateOrder.length;
+        var oldTable = fnTable, oldSeq = fnSeq;
+        stateSlots = new Map(before);
+        eventActions = [];
         try {
           handlingEvent = true;
           try { fn.apply(null, args || []); }
           finally { handlingEvent = false; }
           var tree = renderPass();
+          for (var i = 0; i < eventActions.length; i++) dataPort.postMessage(eventActions[i]);
           lastGoodTree = tree;
           version += 1;
           emitSnapshot({ tree: tree, version: version, reason: 'event' });
           flushStateChange();
           return { ok: true };
         } catch (err) {
+          stateSlots = before;
+          stateOrder.length = length;
+          stateDirty = dirty;
+          fnTable = oldTable; fnSeq = oldSeq;
+          regions.clear(); regionBytes = 0;
           return { ok: false, error: describeError(err) };
-        }
+        } finally { eventActions = null; }
       },
       snapshot: function () {
         return { tree: lastGoodTree, version: version };
@@ -525,7 +551,7 @@
     function hostAction(type, params) {
       if (!handlingEvent) return;
       if (JSON.stringify(params).length > 65536) return;
-      dataPort && dataPort.postMessage({ __dilWorker: true, kind: 'action',
+      if (dataPort) eventActions.push({ __dilWorker: true, kind: 'action',
         runnerId: currentRunnerId, action: { type: type, params: params }, state: api.stateSnapshot() });
     }
   }

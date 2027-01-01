@@ -28,6 +28,7 @@ export function mount(container, tree, options = {}) {
   const ctx = {
     onEvent: options.onEvent || (() => {}),
     onMissingComponent: options.onMissingComponent,
+    onComponentFailure: options.onComponentFailure,
     onMount: options.onMount,
     onRemove: options.onRemove,
     componentResults: componentResults(options.appData),

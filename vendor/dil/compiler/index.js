@@ -21,7 +21,7 @@
  */
 const { parse } = require('./parser');
 const { createGenerator } = require('./codegen');
-const { splitStatements, rewriteStatement, stateKeysOf } = require('./statements');
+const { splitStatements, rewriteStatement, stateKeysOf, declarationNames } = require('./statements');
 const { toFallback, tidyFallback } = require('./fallback');
 const { genuiComponents, genuiComponentPatches } = require('./genui-components');
 const { readBalanced, splitEachClause } = require('./scanner');
@@ -156,7 +156,15 @@ function compile(source, options = {}) {
   // Last line of defence: every fragment was checked, but if their composition still
   // does not parse, ship the fallback as plain text rather than a program that throws.
   if (!isProgram(code)) {
-    diagnostics.push({ code: 'invalid_program', action: 'fallback', line: 1, column: 1 });
+    // Keep a static first-render fallback. The runtime can retain an older
+    // working program instead, without ever installing this as a new runner.
+    const names = new Set();
+    const conflict = declarations.find(d => declarationNames(d.code).some(name => {
+      if (names.has(name)) return true;
+      names.add(name);
+      return false;
+    }));
+    diagnostics.push({ code: 'invalid_program', action: 'fallback', ...lineCol(source, conflict?.pos ?? 0) });
     code = `${SAFE_PRELUDE}\n\nDIL.render(__dil.jsx(()=>__dil.jsx("text",null,${JSON.stringify(tidyFallback(toFallback(nodes)))}),{"key":"body:0"}));`;
   }
 

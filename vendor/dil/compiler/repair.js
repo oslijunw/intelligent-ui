@@ -14,7 +14,7 @@
  *    inside parses fine; the fence lines would render as literal backticks. They are
  *    dropped during markdown lowering (see markdown.js); here we only report them.
  */
-const { splitStatements, statementParts, rewriteStatement, declarationIssue } = require('./statements');
+const { splitStatements, statementParts, rewriteStatement, declarationIssue, declarationNames } = require('./statements');
 const { isExpression, isStatement } = require('./validate');
 const { readBalanced } = require('./scanner');
 
@@ -93,15 +93,7 @@ function prepareDocument(nodes, source, options, issues) {
 
 /** Every identifier a set of statements declares (`const a`, `[a,setA]`, `function f`). */
 function declaredNames(statements) {
-  const names = new Set();
-  for (const s of statements) {
-    let m;
-    const destructure = /^(?:const|let|var)\s+\[([^\]]*)\]/.exec(s);
-    if (destructure) destructure[1].split(',').map((x) => x.trim()).filter(Boolean).forEach((n) => names.add(n));
-    const re = /(?:^|[;\s])(?:const|let|var|function)\s+([A-Za-z_$][\w$]*)/g;
-    while ((m = re.exec(s))) names.add(m[1]);
-  }
-  return names;
+  return new Set(statements.flatMap(declarationNames));
 }
 
 /** Initial value for a control whose state was never declared. */

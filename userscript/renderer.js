@@ -210,11 +210,12 @@ function blocks(site, markers) {
 
 const problems = {
   invalid_expression: '表达式语法错误',
+  invalid_program: '声明冲突或程序语法错误',
   expression_failed: '表达式计算失败',
   memo_failed: '计算失败，部分结果不可用',
   attribute_failed: '组件属性计算失败',
   evaluation_failed: '界面计算失败',
-  event_failed: '操作执行失败',
+  event_failed: '操作失败，已保留原状态',
   timeline_frame_failed: '动画计算失败，已暂停',
   render_timeout: '交互脚本执行超时',
   sandbox_quarantined: '交互脚本多次超时，已停止',
@@ -239,12 +240,15 @@ function createView(node, sdk, id, followUp) {
   const { content, error } = box;
   let view, timer, text, signal, running, version = 0;
   let syntax = '', calculation = '', runtime = '';
+  let retained = false;
   function diagnostic(event) {
     if (event.sourceVersion !== version || event.level === 'debug') return;
     const here = event.location ? `第 ${event.location.line} 行，第 ${event.location.column} 列 · ` : '';
     const message = problems[event.code];
     if (event.code === 'evaluation_recovered') calculation = '';
-    else if (event.code === 'render_recovered') runtime = '';
+    else if (event.code === 'render_recovered') { runtime = ''; retained = false; }
+    else if (event.code === 'render_recovery') retained = event.action === 'retained' && !event.streaming;
+    else if (event.code === 'component_failed' && event.stage === 'read') runtime = '无法读取控件值';
     else if (event.phase === 'compile' && !event.streaming) {
       if (message) syntax ||= here + message;
       else if (/^(?:invalid_|unclosed_|unterminated_|malformed_|mismatched_)/.test(event.code)) {
@@ -255,7 +259,8 @@ function createView(node, sdk, id, followUp) {
     } else if (message) runtime = here + message;
     else return;
     // Only the user's source toggle changes visibility, including on failure.
-    error.textContent = runtime || calculation || syntax;
+    const problem = runtime || calculation || syntax;
+    error.textContent = retained && problem && runtime !== problems.event_failed ? problem + '，保留上次结果' : problem;
   }
   function display(streaming) {
     if (!node.isConnected) return;
@@ -291,6 +296,7 @@ function createView(node, sdk, id, followUp) {
       const stopped = signal === true && status === undefined;
       signal = status;
       if (changed) {
+        retained = false;
         syntax = calculation = runtime = error.textContent = '';
         text = source;
         version++;

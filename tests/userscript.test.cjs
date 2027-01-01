@@ -969,6 +969,44 @@ test('a stop button defers completion and a failed memo preserves later controls
   assert.equal(slider.value, '1500');
 });
 
+test('a bad native chart and a duplicate declaration do not replace live controls or switch to source', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/faults');
+  const source = `// @intelligent-ui
+{@body const [n,setN]=DIL.useState(1)}
+<column><title>发电量</title><chart data={[null]}/>
+<button onClick={()=>{setN(99); GenUI.issueNewTurn("不应写入"); missing()}}>失败</button>
+<button onClick={()=>setN(n+1)}>增加</button><text>数值{n}</text></column>`;
+  const block = addCode(p,source);
+  block.outer.dataset.streaming = 'false';
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  await until(() => root(p)?.querySelectorAll('button').length === 2);
+  const error = () => panel(p).querySelector('.error').textContent;
+  const [fail, add] = root(p).querySelectorAll('button');
+  assert.match(root(p).textContent, /发电量图表暂时不可用失败增加数值1/);
+  assert.equal(error(), '');
+  fail.click();
+  await until(() => error().includes('保留原状态'));
+  assert.equal(p.get(), '');
+  assert.match(root(p).textContent, /数值1/);
+  add.click();
+  await until(() => root(p).textContent.includes('数值2') && !error());
+  block.outer.dataset.streaming = 'true';
+  block.code.textContent += '\n{@body const n=4}';
+  await wait(150);
+  assert.equal(root(p).querySelectorAll('button')[1], add);
+  block.outer.dataset.streaming = 'false';
+  await until(() => error().includes('保留上次结果'));
+  assert.match(error(), /第 6 行，第 1 列/);
+  assert.equal(block.pre.style.display,'none');
+  add.click();
+  await until(() => root(p).textContent.includes('数值3'));
+  block.code.textContent = source.replace('[null]', '[{name:"A",value:7},null]');
+  await until(() => root(p).querySelector('.dil-chart-bar') && !error());
+  assert.equal(root(p).querySelectorAll('button')[1], add);
+  assert.match(root(p).textContent, /数值3/);
+});
+
 test('Doubao grouped declarations retain working presets and report the memo line on failure', async t => {
   const p = page(t, 'https://doubao.com/chat/mars');
   const block = addCode(p, `// @intelligent-ui

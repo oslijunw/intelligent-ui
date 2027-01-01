@@ -24,6 +24,109 @@ const payload = (source: string, sourceVersion = 1, streaming = false) => {
 };
 
 describe('structured diagnostics through the actual compiler and Worker', () => {
+  it('isolates destructuring, separate declarators and failed hooks while preserving later slots', async () => {
+    const { view, root, events } = start();
+    const source = `{@body
+const { rows: [item], ...rest } = missing.data;
+const [a, b = missing.b] = [1];
+const first = 12, bad = missing.amount, last = first + 5;
+const [broken, setBroken] = DIL.useState(missing.initial);
+const [lazy,setLazy] = DIL.useState(() => missing.initial);
+const ref = DIL.useRef(missing.initial);
+const apply = DIL.useCallback(() => 1, [missing.dep]);
+const [qty,setQty] = DIL.useState(3);
+const memo = DIL.useMemo(() => last * qty, [qty]);
+}
+<column gap={missing.gap}><text>单价{last}</text><button onClick={()=>setQty(qty+1)}>加一</button>
+<text>合计{memo}</text><text>{item}/{b}/{broken}/{lazy}/{ref.current}/{apply()}</text></column>`;
+    view.update({ messageId: 'guards', text: source });
+    await flush();
+    expect(root.textContent).toContain('单价17加一合计51');
+    expect(view.getState()).toEqual({ qty: 3 });
+    expect(events.some(e => e.code === 'evaluation_failed')).toBe(false);
+    expect(events.some(e => e.code === 'attribute_failed' && e.location?.line === 12)).toBe(true);
+    const button = root.querySelector('button')!;
+    button.click(); await flush();
+    expect(root.textContent).toContain('合计68');
+    view.update({ messageId: 'guards', text: source.replace('missing.data', '{rows:[7]}').replace('missing.b','9')
+      .replaceAll('missing.initial','6').replace('missing.dep','1').replace('missing.amount','2').replace('missing.gap','2') });
+    await flush();
+    expect(root.querySelector('button')).toBe(button);
+    expect(root.textContent).toContain('合计687/9/6/6/6/1');
+    expect(view.getState()).toEqual({broken:6,lazy:6,qty:4});
+  });
+
+  it('keeps the active program on duplicate declarations until a valid revision or a new message', async () => {
+    const { view, root, events } = start();
+    const ui = '{@body const [n,setN]=DIL.useState(2)}<button onClick={()=>setN(n+1)}>计数{n}</button>';
+    view.update({messageId:'live',text:ui,streaming:true}); await flush();
+    const button = root.querySelector('button')!;
+    for (const streaming of [true,false]) {
+      view.update({messageId:'live',text:ui+'\n{@body const n=8}',streaming}); await flush();
+      expect(root.querySelector('button')).toBe(button);
+    }
+    expect(events).toContainEqual(expect.objectContaining({code:'render_recovery',action:'retained'}));
+    expect(root.querySelector('.dil-root')?.getAttribute('aria-busy')).toBe('false');
+    button.click(); await flush();
+    expect(button.textContent).toBe('计数3');
+    view.update({messageId:'live',text:ui+'<text>恢复</text>'}); await flush();
+    expect(root.textContent).toContain('计数3恢复');
+    expect(root.querySelector('button')).toBe(button);
+    view.update({messageId:'other',text:ui+'\n{@body const n=8}'}); await flush();
+    expect(root.querySelector('button')).toBeNull();
+    expect(root.textContent).not.toContain('计数3');
+  });
+
+  it('keeps presentation failures local and never enables an invalid action', async () => {
+    const {view,root,events} = start();
+    view.update({messageId:'props',text:`<card padding={bad.spacing}><title>可见</title>
+<button onClick={bad.click}>失败</button><button disabled={bad.disabled} onClick={()=>{}}>禁用</button>
+<button onClick={()=>{}}>正常</button><text>结尾</text></card>`});
+    await flush();
+    expect(root.textContent).toContain('可见失败禁用正常结尾');
+    expect([...root.querySelectorAll('button')].map(b => b.disabled)).toEqual([true,true,false]);
+    expect(events.filter(e => e.code==='attribute_failed')).toHaveLength(3);
+  });
+
+  it('restores only rejected input values, without blurring or replacing focused controls', async () => {
+    const {view,root} = start();
+    view.update({messageId:'input-rollback',text:`{@body const [n,setN]=DIL.useState(2)}
+<slider min={1} max={10} value={n} onChange={v=>{setN(v);bad()}}/>
+<input value={n} onChange={v=>{setN(v);bad()}}/><text>数值{n}</text>`});
+    await flush();
+    const inputs = root.querySelectorAll('input');
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) {
+      input.focus();
+      input.value = '8';
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      await flush();
+      expect(input.value).toBe('2');
+      expect(root.activeElement).toBe(input);
+      expect(view.getState()).toEqual({n:2});
+      expect(root.textContent).toContain('数值2');
+    }
+  });
+
+  it('rolls back failed event writes and discards uncommitted host actions', async () => {
+    const onAction = vi.fn(), onStateChange = vi.fn();
+    const { view, root, events } = start({ onAction, onStateChange });
+    view.update({messageId:'rollback',text:`{@body const [n,setN]=DIL.useState(1)}
+<button onClick={()=>{setN(90);GenUI.issueNewTurn("隐藏内容");bad()}}>失败</button>
+<button onClick={()=>setN(n+1)}>正常</button><text>数值{n}</text>`});
+    await flush(); onStateChange.mockClear();
+    const buttons=root.querySelectorAll('button');
+    buttons[0].click(); await flush();
+    expect(onAction).not.toHaveBeenCalled();
+    expect(onStateChange).not.toHaveBeenCalled();
+    expect(events.some(event=>event.code==='event_failed')).toBe(true);
+    expect(root.textContent).toContain('数值1');
+    expect(view.getState()).toEqual({n:1});
+    buttons[1].click(); await flush();
+    expect(view.getState()).toEqual({n:2});
+    expect(root.textContent).toContain('数值2');
+  });
+
   it('isolates a failed simulation and retains controls on later source repairs', async () => {
     const { view, events, root } = start();
     const source = `<column>

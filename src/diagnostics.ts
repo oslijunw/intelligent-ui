@@ -180,6 +180,12 @@ export class DiagnosticReporter {
     }
   }
 
+  component(stage: string, context: DiagnosticContext) {
+    if (!['create', 'update', 'destroy', 'read', 'chart'].includes(stage)) return;
+    this.emit({phase: 'render', level: 'warn', code: 'component_failed', stage,
+      action: stage === 'destroy' || stage === 'read' ? 'ignored' : 'fallback'}, context);
+  }
+
   error(code: string, context: DiagnosticContext, stage?: string) {
     const failure = code === 'sandbox-error' && stage && FAILURE_STAGES.get(stage);
     if (failure) {

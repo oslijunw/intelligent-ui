@@ -33,14 +33,20 @@ function niceTicks(lo, hi) {
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
   const start = Math.floor(lo / step) * step;
   const ticks = [];
-  for (let t = start; t <= hi + step * 1e-9; t += step) ticks.push(+t.toFixed(10));
+  if (!Number.isFinite(start) || !Number.isFinite(step) || step <= 0) return [];
+  for (let t = start; Number.isFinite(t) && t <= hi + step * 1e-9 && ticks.length < 12; t += step) ticks.push(+t.toFixed(10));
   if (ticks[ticks.length - 1] < hi) ticks.push(ticks[ticks.length - 1] + step);
   return ticks;
 }
 
+const finite = value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== ''))
+  && Number.isFinite(Number(value));
+
 function model(p) {
-  const rows = Array.isArray(p.data) ? p.data : [];
-  const series = Array.isArray(p.series) && p.series.length ? p.series : [{ dataKey: 'value', type: p.type || 'bar' }];
+  const rows = Array.isArray(p.data) ? p.data.filter(row => row && typeof row === 'object' && !Array.isArray(row)) : [];
+  const series = Array.isArray(p.series) && p.series.length
+    ? p.series.filter(s => typeof s?.dataKey === 'string' && s.dataKey)
+    : [{ dataKey: 'value', type: p.type || 'bar' }];
   let xKey = p.xAxis && typeof p.xAxis === 'object' ? p.xAxis.dataKey : typeof p.xAxis === 'string' ? p.xAxis : null;
   if (!xKey) xKey = rows[0] && rows[0].label != null ? 'label' : 'name';
   return { rows, series, xKey };
@@ -56,15 +62,16 @@ function legend(series) {
 function cartesian(p, width) {
   const { rows, series, xKey } = model(p);
   const numericX = p.xAxis?.type === 'number' || (p.xAxis?.type !== 'category' && series.some(s => s.type === 'line' || s.type === 'scatter') && rows.length > 0 && rows.every(r => typeof r[xKey] === 'number' && Number.isFinite(r[xKey])));
-  const finite = value => value !== null && value !== '' && value !== undefined && Number.isFinite(Number(value));
   const H = typeof p.height === 'number' ? p.height : 220;
   const W = Math.max(240, width);
   const pad = { l: 48, r: 12, t: 12, b: 28 };
   const plotW = W - pad.l - pad.r;
   const plotH = H - pad.t - pad.b;
 
-  const values = rows.flatMap(r => series.map(s => r[s.dataKey])).filter(finite).map(Number);
+  const values = rows.filter(r => !numericX || finite(r[xKey])).flatMap(r => series.map(s => r[s.dataKey])).filter(finite).map(Number);
+  if (!values.length) return '';
   const ticks = niceTicks(Math.min(0, ...values), Math.max(0, ...values, 1));
+  if (ticks.length < 2 || !Number.isFinite(ticks.at(-1) - ticks[0])) return '';
   const lo = ticks[0];
   const hi = ticks[ticks.length - 1];
   const y = (v) => pad.t + plotH - ((v - lo) / (hi - lo || 1)) * plotH;
@@ -129,11 +136,13 @@ function cartesian(p, width) {
 }
 
 function pie(p) {
-  const rows = Array.isArray(p.data) ? p.data : [];
-  const vKey = (Array.isArray(p.series) && p.series[0]?.dataKey) || 'value';
-  const nKey = typeof p.xAxis === 'string' ? p.xAxis : rows[0] && rows[0].label != null ? 'label' : 'name';
-  const items = rows.map((r) => ({ label: r[nKey] ?? r.label, value: Math.max(0, Number(r[vKey]) || 0) }));
-  const total = items.reduce((a, d) => a + d.value, 0) || 1;
+  const { rows, series, xKey } = model(p);
+  if (!series.length) return '';
+  const vKey = series[0].dataKey;
+  const items = rows.filter(r => finite(r[vKey]) && Number(r[vKey]) >= 0)
+    .map(r => ({ label: r[xKey] ?? r.label, value: Number(r[vKey]) }));
+  const total = items.reduce((a, d) => a + d.value, 0);
+  if (!total || !Number.isFinite(total)) return '';
   const R = 70;
   const r0 = 44; // donut hole
   let angle = -Math.PI / 2;
@@ -156,17 +165,30 @@ function pie(p) {
 }
 
 function chartFactory(draw) {
-  return (props) => {
+  return (props, ctx) => {
     const node = el('div', 'dil-chart');
     let sig = null;
     let latest = props;
     let width = 0;
     let observer;
     const redraw = () => {
-      const next = JSON.stringify([latest.data, latest.series, latest.xAxis, latest.height, latest.type, width]);
-      if (next === sig) return;
-      sig = next;
-      node.innerHTML = draw(latest, width);
+      // ResizeObserver also calls this outside the synchronous DOM patch.
+      // Never leave a chart showing stale values under a new data signature.
+      try {
+        const next = JSON.stringify([latest.data, latest.series, latest.xAxis, latest.height, latest.type, width]);
+        if (next === sig) return;
+        const svg = draw(latest, width);
+        if (svg) {
+          node.innerHTML = svg;
+          node.removeAttribute('data-dil-unavailable');
+          sig = next;
+          return;
+        }
+        sig = next;
+      } catch { sig = null; }
+      node.setAttribute('data-dil-unavailable', '');
+      node.textContent = '图表暂时不可用';
+      ctx?.onComponentFailure?.('chart');
     };
     function update(p) {
       applyCommon(node, p);
@@ -174,6 +196,7 @@ function chartFactory(draw) {
       width = node.clientWidth || width || 560;
       redraw();
     }
+    update(props);
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(([entry]) => {
         const w = Math.round(entry.contentRect.width);
@@ -184,7 +207,6 @@ function chartFactory(draw) {
       });
       observer.observe(node);
     }
-    update(props);
     return { node, update, destroy: () => observer?.disconnect() };
   };
 }

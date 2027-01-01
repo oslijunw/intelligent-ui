@@ -59,7 +59,9 @@ const svgFactories = Object.fromEntries(Object.entries(attrs).map(([tag, extra])
 
 export const componentNames = Object.freeze([...Object.keys(FACTORIES), ...Object.keys(svgFactories), ...htmlComponentNames, 'form', 'math', 'audio', 'video', 'app', 'timeline', 'AppBlock']);
 
-export function createView(container: HTMLElement, options: Options, onEvent: (fn: string, args: unknown[]) => void, lifecycle?: RenderLifecycle, onMarkdownError?: (error: unknown) => void, report: ComponentError = () => {}, appBlocks?: AppBlockEnvironment, timeline?: Timeline) {
+export function createView(container: HTMLElement, options: Options, onEvent: (fn: string, args: unknown[], info?: {restore?: () => void}) => void,
+  lifecycle?: RenderLifecycle, onMarkdownError?: (error: unknown) => void, report: ComponentError = () => {},
+  appBlocks?: AppBlockEnvironment, timeline?: Timeline, onComponentFailure?: (stage: string) => void) {
   const factories: Record<string, any> = { ...FACTORIES, ...svgFactories };
   if (timeline) factories.timeline = timeline.create;
   ensureMathStyles(container);
@@ -94,7 +96,7 @@ export function createView(container: HTMLElement, options: Options, onEvent: (f
   // Normalize overrides with the same vocabulary used during compilation.
   const resolveName = vocabulary.createNameResolver(Object.keys(options.renderers ?? {}));
   for (const [name, factory] of Object.entries(options.renderers ?? {})) factories[resolveName(name)] = factory;
-  return mountTree(container, null, { factories, onEvent, ...lifecycle,
+  return mountTree(container, null, { factories, onEvent, ...lifecycle, onComponentFailure,
     onMissingComponent: (tag: string) => report(/^[a-z]/.test(tag) ? 'unsupported-tag' : 'host-component-unavailable', `Unsupported component: <${tag}>`),
   });
 }

@@ -20,7 +20,7 @@ const file = new URL('intelligent-ui.user.js', directory);
 const body = `// ==UserScript==
 // @name         Intelligent UI · 对话增强
 // @namespace    agentkit.intelligent-ui
-// @version      1.0.6
+// @version      1.0.7
 // @description  每个对话首次发送时附加 DIL 展示偏好，在回答中呈现交互组件。其他网站可通过菜单启用。
 // @match        https://*/*
 // @match        http://*/*
