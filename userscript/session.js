@@ -32,12 +32,14 @@ export function createSession(site, store, schedule, notify) {
   let current = site.conversation();
   let sent = Boolean(current && store.get(storageKey(current)));
   let pending;
+  let paste;
   let transferable = false;
   let anchor;
   const latestUser = () => [...document.querySelectorAll(site.user)].reverse().find(node =>
     !node.closest('[data-iui],nav,aside,form,' + site.answer) && !node.querySelector(site.answer));
 
   function mark() {
+    paste = null;
     if (!sent && current) store.set(storageKey(current), true);
     sent = true;
   }
@@ -66,6 +68,7 @@ export function createSession(site, store, schedule, notify) {
 
   function reset(id) {
     finish(true);
+    paste = null;
     current = id;
     sent = Boolean(id && store.get(storageKey(id)));
     transferable = false;
@@ -131,10 +134,36 @@ export function createSession(site, store, schedule, notify) {
           return;
         }
       }
+      // A file-only send also clears the editor when the site's handler
+      // picked up the file without our text. Require the actual prompt bubble.
+      if (pending.attachment) return;
       if (!current) transferable = true;
       mark();
       finish(false);
     }
+  }
+
+  function pasted(editor) {
+    if (!sent && !pending) paste = { editor, before: site.beforePaste(editor), at: Date.now(), id: site.conversation() };
+  }
+
+  function append(editor, draft, suffix) {
+    if (editEnd(editor, suffix)) return true;
+    notify(editor.maxLength >= 0 && draft.length + suffix.length > editor.maxLength
+      ? '未附加提示词，超出输入长度限制' : '未能写入提示词，下次发送将重试');
+    return false;
+  }
+
+  // A deliberate menu action may override a stale receipt. It never submits
+  // the page, marks a conversation, or starts a draft rollback timer.
+  function manual(editor) {
+    if (!editor) { notify('未找到对话输入框'); return; }
+    const draft = readEditor(editor);
+    if (hasPrompt(draft)) { notify('当前消息已有提示词'); return; }
+    if (pending) { notify('正在确认上次发送'); return; }
+    editor.focus({ preventScroll: true });
+    if (!append(editor, draft, (compact(draft) ? '\n\n' : '') + PROMPT)) return;
+    notify(hasPrompt(readEditor(editor)) ? '提示词已填入，尚未发送' : '未能写入完整提示词');
   }
 
   function inject(editor, defer) {
@@ -143,14 +172,16 @@ export function createSession(site, store, schedule, notify) {
     if (current && !sent) sent = Boolean(store.get(storageKey(current)));
     if (sent || pending) return;
     const attachment = !compact(draft);
-    if (attachment && !site.hasAttachment(editor)) return;
+    const before = paste?.editor === editor && paste.id === current && Date.now() - paste.at < 120000 ? paste.before : null;
+    if (attachment && !site.hasAttachment(editor, before)) {
+      if (before) notify('未识别到附件，可从油猴菜单手动附加提示词');
+      return;
+    }
     const existing = hasPrompt(draft);
     const suffix = (attachment ? '' : '\n\n') + PROMPT;
-    pending = { editor, prefix: existing ? null : draft, suffix, attachment, previous: latestUser(), ready: existing || !defer };
-    if (!existing && !editEnd(editor, suffix)) {
+    pending = { editor, prefix: existing ? null : draft, suffix, attachment, before, previous: latestUser(), ready: existing || !defer };
+    if (!existing && !append(editor, draft, suffix)) {
       finish(false);
-      notify(editor.maxLength >= 0 && draft.length + suffix.length > editor.maxLength
-        ? '未附加提示词，超出输入长度限制' : '未能写入提示词，下次发送将重试');
       return;
     }
     if (!pending) return;
@@ -163,7 +194,8 @@ export function createSession(site, store, schedule, notify) {
     // If the page rejected the send or Enter meant newline, put the draft back.
     pending.timer = setTimeout(() => {
       observe(promptNodes(site), true);
-      if (pending && !existing) notify('未确认发送，请检查输入框后重试');
+      if (pending && !existing) notify(pending.attachment && pending.receipt
+        ? '未确认附件消息包含提示词，下次发送将重试' : '未确认发送，请检查输入框后重试');
       finish(true);
     }, 1300);
     return !existing && pending;
@@ -173,7 +205,7 @@ export function createSession(site, store, schedule, notify) {
     if (item !== pending) return false;
     const { editor, prefix, suffix, attachment } = item;
     if (!valid || compact(readEditor(editor)) !== compact(prefix + suffix)
-        || site.conversation() !== current || (attachment && !site.hasAttachment(editor))) {
+        || site.conversation() !== current || (attachment && !site.hasAttachment(editor, item.before))) {
       finish(true);
       notify('输入内容已变化，请检查后重新发送');
       return false;
@@ -186,6 +218,6 @@ export function createSession(site, store, schedule, notify) {
     transferable = false;
     if (newChat || pending) reset(site.conversation());
   }
-  return { observe, inject, confirm, waiting: editor => pending?.editor === editor && !pending.ready,
+  return { observe, inject, confirm, pasted, manual, waiting: editor => pending?.editor === editor && !pending.ready,
     navigate, destroy: () => finish(true) };
 }

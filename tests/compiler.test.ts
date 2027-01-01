@@ -9,6 +9,45 @@ import { calculator, scenarios } from './fixtures';
 const payload = (result: ReturnType<typeof compileSource>) => ({ compiledDil: result.code, constants: result.constants, appData: result.appData });
 
 describe('DIL compiler and actual sandbox runtime', () => {
+  it('recovers a quote in place of a closing callback brace without consuming siblings or string arguments', async () => {
+    const src = `{@body const [n,setN]=DIL.useState(0)}
+<column>
+<button onClick={()=>setN(1)">一</button>
+<button onClick={()=>setN(">")}>二</button>
+<button onClick={() => {setN(3)}">三</button>
+<text>{n}</text></column>`;
+    const result = compileSource(src);
+    expect(result.diagnostics.map(d => [d.code, d.line])).toEqual([['missing_attribute_brace', 3], ['missing_attribute_brace', 5]]);
+    const worker = harness.createWorkerHarness();
+    worker.createRunner('callbacks', payload(result));
+    for (const [idx, value] of ['1', '>', '3'].entries()) {
+      const buttons = harness.nodes(worker.latest.tree, 'button');
+      expect(buttons).toHaveLength(3);
+      worker.trigger(buttons[idx].p.onClick.__dilFn, []);
+      await worker.flush();
+      expect(harness.text(worker.latest.tree)).toBe('一二三' + value);
+    }
+  });
+
+  it('keeps JS statement boundaries, nested scopes and named state after a function declaration', () => {
+    const result = compileSource(`<column>{@body
+function format(x) { return "value;" + x; }
+// comment with ; and DIL.useState
+const [capacity,setCapacity] = DIL.useState(300)
+const caption = format(capacity)
+}
+<title>{caption}</title>
+{#each [1,2] as n}{@body
+function twice(x) { return x * 2 }
+const item = twice(n)
+}<text>{item}</text>{/each}<text>{typeof item}</text></column>`);
+    expect(result.stateKeys).toEqual(['capacity']);
+    expect(result.diagnostics).toEqual([]);
+    const worker = harness.createWorkerHarness();
+    worker.createRunner('statements', payload(result));
+    expect(harness.text(worker.latest.tree)).toBe('value;30024undefined');
+  });
+
   it.each([false, true])('skips JSX comments without touching code or evaluating hidden markup (host=%s)', preserveMarkdown => {
     const input = `<column>{/* <button>隐藏</button> {@body const secret=2} */}
 <title>火星基地</title>

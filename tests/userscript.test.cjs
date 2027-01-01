@@ -42,7 +42,7 @@ function page(t, url, html = basic, storage = new Map()) {
   function enter(extra = {}) {
     editor.dispatchEvent(new w.KeyboardEvent('keydown', { bubbles: true, key: 'Enter', cancelable: true, ...extra }));
   }
-  return { w, doc, editor, set, get, enter, storage, toggle: () => [...menu.values()][0]() };
+  return { w, doc, editor, set, get, enter, storage, menu, toggle: () => [...menu.values()][0]() };
 }
 
 const sites = [
@@ -493,6 +493,112 @@ test('rich text cancellation preserves formatted draft, input limit never trunca
   assert.ok(short.get().endsWith(end));
 });
 
+test('the site switch stays mounted with no editor, on narrow screens and when disabled, and avoids Duet', async t => {
+  const p = page(t, 'https://chat.deepseek.com/', '<main></main><div id="duet-userscript-launcher"></div>');
+  const control = () => p.doc.querySelector('[data-iui="switch"]');
+  await until(control);
+  const host = control(), button = host.shadowRoot.querySelector('button');
+  const duet = p.doc.getElementById('duet-userscript-launcher');
+  assert.equal(button.getAttribute('aria-checked'), 'true');
+  assert.equal(host.style.bottom, '56px');
+  p.w.innerWidth = 390; p.w.innerHeight = 760;
+  const form = p.doc.createElement('form');
+  form.innerHTML = '<textarea id="chat-input"></textarea>';
+  form.getBoundingClientRect = () => ({left: 12, top: 620, right: 378, bottom: 746, height: 126});
+  p.doc.body.append(form);
+  await until(() => host.style.bottom === '192px');
+  assert.equal(duet.style.getPropertyValue('--duet-dock-bottom'), '152px');
+  assert.equal(host.style.display, 'block');
+  button.click();
+  await until(() => button.getAttribute('aria-checked') === 'false');
+  assert.equal(control(), host);
+  form.remove();
+  await until(() => host.style.bottom === '56px');
+  duet.remove();
+  await until(() => host.style.bottom === '16px');
+  assert.equal(control(), host);
+  assert.equal(p.doc.querySelectorAll('[data-iui="switch"]').length, 1);
+});
+
+test('paste and Enter with only a TXT card reaches async DeepSeek state once and the next message is unchanged', async t => {
+  const card = '<span>请为我构建…</span><span>TXT</span> <span>5.77 KB</span>';
+  for (const [layout, file] of [
+    ['inside', '<div role="button">' + card + '</div>'],
+    ['outside', '<div><svg aria-hidden="true"></svg>' + card + '</div>'],
+    ['no-icon', '<button type="button">' + card + '</button>'],
+    ['paste', '<div title="火星基地.txt">已添加</div>'],
+  ]) {
+    const input = '<textarea id="chat-input"></textarea>';
+    const p = page(t, 'https://chat.deepseek.com/a/chat/s/' + layout,
+      '<main></main><section>' + (layout === 'no-icon' ? input : '<form>' + input + '</form>') + '</section>');
+    const paste = new p.w.Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', {get(){throw Error('clipboard read');}});
+    p.editor.dispatchEvent(paste);
+    assert.equal(paste.defaultPrevented, false);
+    const tray = layout === 'outside' ? p.doc.querySelector('section') : p.editor.parentNode;
+    tray.insertAdjacentHTML('afterbegin', file);
+    assert.equal(p.get(), '');
+    let committed = '';
+    const sent = [];
+    p.editor.addEventListener('input', () => {
+      const draft = p.get();
+      queueMicrotask(() => { committed = draft; });
+    });
+    p.editor.addEventListener('keydown', () => {
+      sent.push(committed);
+      const bubble = p.doc.createElement('div');
+      bubble.className = 'ds-message';
+      bubble.textContent = committed;
+      p.doc.querySelector('main').append(bubble);
+      p.set('');
+    });
+    p.enter();
+    await until(() => p.storage.size);
+    assert.equal(sent.length, 1, layout);
+    assert.ok(sent[0].startsWith(begin) && sent[0].endsWith(end), layout);
+    committed = '下一问';
+    p.set(committed);
+    p.enter();
+    assert.deepEqual(sent.slice(1), ['下一问']);
+  }
+});
+
+test('a paste alone cannot authorize attachment injection and clearing a file draft is not proof of delivery', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/cleared',
+    '<form><span title="历史.txt">历史</span><textarea id="chat-input"></textarea></form>');
+  p.editor.dispatchEvent(new p.w.Event('paste', { bubbles: true }));
+  p.enter();
+  assert.equal(p.get(), '');
+  p.doc.querySelector('form').insertAdjacentHTML('afterbegin', '<div class="file-preview">当前.txt</div>');
+  p.editor.addEventListener('keydown', () => p.set(''), { once: true });
+  p.enter();
+  await until(() => p.doc.querySelector('[data-iui="notice"]')?.shadowRoot.textContent.includes('未确认附件消息'));
+  assert.equal(p.storage.size, 0);
+  p.set('重试');
+  p.enter();
+  assert.ok(p.get().startsWith('重试\n\n' + begin));
+});
+
+test('manual menu appends to the current draft only, once, without sending or committing a receipt', async t => {
+  const p = page(t, 'https://chat.deepseek.com/a/chat/s/manual');
+  const manual = p.menu.get('为当前消息附加提示词');
+  let sent = 0;
+  for (const event of ['submit', 'keydown', 'click']) p.doc.addEventListener(event, () => sent++);
+  p.set('原问题');
+  manual();
+  manual();
+  assert.equal(p.get().split(begin).length, 2);
+  assert.ok(p.get().startsWith('原问题\n\n' + begin));
+  p.set('');
+  manual();
+  await wait(1400);
+  assert.ok(p.get().startsWith(begin) && p.get().endsWith(end));
+  assert.equal(sent, 0);
+  assert.equal(p.storage.size, 0);
+  p.toggle();
+  assert.equal(p.menu.has('为当前消息附加提示词'), false);
+});
+
 test('a TXT-only first send uses the same turn, keeps the attachment and folds just the prompt', async t => {
   const p = page(t, 'https://chat.deepseek.com/a/chat/s/file', `
     <main></main><form>
@@ -861,6 +967,44 @@ test('a stop button defers completion and a failed memo preserves later controls
   panel(p).querySelector('button').click();
   assert.equal(root(p).querySelector('input'), slider);
   assert.equal(slider.value, '1500');
+});
+
+test('Doubao grouped declarations retain working presets and report the memo line on failure', async t => {
+  const p = page(t, 'https://doubao.com/chat/mars');
+  const block = addCode(p, `// @intelligent-ui
+{@body
+const [solarCap, setSolarCap] = DIL.useState(300);
+function runSim() {
+  const cum = {habitat: solarCap * 48};
+  return {cum, logs: []};
+}
+const sim = DIL.useMemo(() => {
+  const main = runSim();
+  return {cum, logs};
+}, [solarCap]);
+function applyPreset(p) {setSolarCap(p === "expand" ? 800 : 300);}
+const filteredLogs = sim.logs.filter(l => true);
+}
+<column><title>能源调度</title><text>{solarCap} kW</text>
+<slider value={solarCap} onChange={setSolarCap} min={100} max={1000}/>
+<button onClick={() => applyPreset("dust2")">两天沙尘暴</button>
+<button onClick={() => applyPreset("normal")}>正常</button>
+<button onClick={() => applyPreset("expand")">扩建基地</button>
+<text>{sim.cum.habitat}</text><title>运行日志</title></column>`);
+  block.outer.dataset.streaming = 'false';
+  await until(() => sdk(p)?.querySelector('iframe'));
+  connectWorker(p);
+  const error = () => panel(p).querySelector('.error').textContent;
+  await until(() => root(p).textContent.includes('运行日志'));
+  assert.match(error(), /第 8 行，第 1 列 · 计算失败/);
+  assert.match(root(p).textContent, /两天沙尘暴正常扩建基地—运行日志/);
+  const slider = root(p).querySelector('input');
+  root(p).querySelectorAll('button')[2].click();
+  await until(() => slider.value === '800');
+  block.code.textContent = block.code.textContent.replace('return {cum, logs};', 'return main;');
+  await until(() => root(p).textContent.includes('38400') && !error());
+  assert.equal(root(p).querySelector('input'), slider);
+  assert.equal(block.pre.style.display, 'none');
 });
 
 test('a memo warning clears on successful interaction without replacing the source', async t => {

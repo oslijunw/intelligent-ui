@@ -40,16 +40,33 @@ function hasHook(node) {
   return Object.values(node).some(hasHook);
 }
 
-/** One `{@body}` may hold several statements; split at top-level `;`. */
-function splitStatements(code) {
+// A function declaration has no trailing semicolon. Keep the following memo
+// or derived value in its own guard, including when JS inserts the semicolon.
+function statementParts(code) {
+  try {
+    const { body } = parse(code, { ecmaVersion: 2022, allowReturnOutsideFunction: true });
+    return body.filter(node => node.type !== 'EmptyStatement').map(({ start, end }) => ({
+      code: code.slice(start, end).replace(/;$/, '').trimEnd(), start,
+    }));
+  } catch {
+    // Incomplete or malformed input can still have valid sibling declarations.
+    // Keep the existing recovery boundary and validate each fragment separately.
+  }
   const out = [];
   let start = 0;
-  for (let i = topLevelIndex(code, ';'); i >= 0; i = topLevelIndex(code, ';', start)) {
-    out.push(code.slice(start, i));
+  while (start < code.length) {
+    const i = topLevelIndex(code, ';', start);
+    const raw = code.slice(start, i < 0 ? code.length : i);
+    const fragment = raw.trim();
+    if (fragment) out.push({ code: fragment, start: start + raw.indexOf(fragment) });
+    if (i < 0) break;
     start = i + 1;
   }
-  out.push(code.slice(start));
-  return out.map((s) => s.trim()).filter(Boolean);
+  return out;
+}
+
+function splitStatements(code) {
+  return statementParts(code).map(part => part.code);
 }
 
 function rewriteStatement(code, site = 'undefined') {
@@ -88,4 +105,4 @@ function stateKeysOf(statements) {
   return statements.map((s) => USE_STATE_DECL.exec(s)).filter(Boolean).map((m) => m[2]);
 }
 
-module.exports = { splitStatements, rewriteStatement, stateKeysOf, declarationIssue };
+module.exports = { splitStatements, statementParts, rewriteStatement, stateKeysOf, declarationIssue };

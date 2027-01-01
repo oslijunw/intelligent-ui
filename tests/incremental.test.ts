@@ -41,6 +41,37 @@ describe('message-local incremental compilation and conservative execution reuse
     expect(worker.messages.filter((m: any) => m.kind === 'failure')).toEqual([]);
   });
 
+  it('defers partial script blocks and isolates a failed memo after a function in a single body', async () => {
+    const source = `<title>火星基地</title>
+{@body
+const [cap,setCap] = DIL.useState(300);
+function runSim() { const cum = cap * 48; return {cum, logs: []}; }
+const sim = DIL.useMemo(() => {
+  const main = runSim();
+  return {cum, logs};
+}, [cap]);
+function preset() { setCap(800); }
+const logCount = sim.logs.length;
+}
+<button onClick={preset}>扩建</button><text>{cap}</text><text>{sim.cum}</text><text>{logCount}</text>`;
+    const cached = createMessageCompiler(), worker = harness.createWorkerHarness();
+    const partial = cached.compile(source.slice(0, source.indexOf('return {cum, logs};')), { streaming: true, preserveMarkdown: true });
+    expect(partial.fallbackMarkdown).not.toContain('runSim');
+    expect(Object.values(partial.constants).join('')).not.toContain('runSim');
+    worker.createRunner('block', { ...payload(cached.compile(source)), diagnostics: {enabled:true,sourceVersion:1,streaming:false} });
+    expect(harness.text(worker.latest.tree)).toBe('火星基地扩建300——');
+    const errors = worker.messages.filter((m: any) => m.phase === 'fallback').map((m: any) => m.detail);
+    expect(errors).toEqual(expect.arrayContaining([
+      expect.objectContaining({boundary:'memo', location:{line:5,column:1}}),
+      expect.objectContaining({boundary:'statement', location:{line:10,column:1}}),
+    ]));
+    worker.trigger(harness.nodes(worker.latest.tree, 'button')[0].p.onClick.__dilFn, []);
+    await worker.flush();
+    worker.setCompiledDil(payload(cached.compile(source.replace('return {cum, logs};', 'return main;'))));
+    expect(harness.text(worker.latest.tree)).toBe('火星基地扩建800384000');
+    expect(worker.messages.filter((m: any) => m.kind === 'failure')).toHaveLength(0);
+  });
+
   it('never exposes an unfinished multiline memo factory as prose', () => {
     const cached = createMessageCompiler();
     const prefix = '<column><title>前置</title>\n{@body const calc = DIL.useMemo(() => {\n  const privateInput = 17\n';

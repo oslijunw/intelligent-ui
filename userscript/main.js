@@ -18,7 +18,7 @@ export function start(loadSDK) {
     },
   };
   let enabled = store.get(key, site.known);
-  let menu, session, views, control, sdk, timer, replaying;
+  let menu, manualMenu, session, views, control, sdk, timer, replaying;
 
   function schedule() {
     if (timer == null) timer = setTimeout(sync, 75);
@@ -27,8 +27,8 @@ export function start(loadSDK) {
     timer = null;
     if (!document.body || (!enabled && !site.known)) return;
     const editor = site.composer();
-    if (editor && !control) control = createSwitch(toggle);
-    control?.update(editor, enabled);
+    control ??= createSwitch(toggle);
+    control.update(editor, enabled);
     if (!enabled) return;
     const markers = promptNodes(site);
     session.observe(markers);
@@ -64,6 +64,11 @@ export function start(loadSDK) {
     }
     const editor = site.composer();
     if (!editor) return;
+    if (event.type === 'paste') {
+      // Capture only the existing file markers, not clipboard data or contents.
+      if (editor.contains(event.target)) session.pasted(editor);
+      return;
+    }
     if (event.type === 'keydown' && !editor.contains(event.target)) return;
     if (event.type === 'submit' && event.target !== editor.closest('form')) return;
     if (event.type === 'click' && !site.isSend(event.target, editor)) return;
@@ -119,8 +124,10 @@ export function start(loadSDK) {
     views?.destroy();
     session = views = null;
     if (menu != null) GM_unregisterMenuCommand(menu);
+    if (manualMenu != null) GM_unregisterMenuCommand(manualMenu);
     menu = GM_registerMenuCommand((enabled ? '在本站停用' : '在本站启用') + ' Intelligent UI', toggle);
-    for (const type of ['keydown', 'click', 'submit']) {
+    manualMenu = enabled ? GM_registerMenuCommand('为当前消息附加提示词', () => session?.manual(site.composer())) : null;
+    for (const type of ['keydown', 'click', 'submit', 'paste']) {
       window.removeEventListener(type, intercept, true);
       if (enabled) window.addEventListener(type, intercept, true);
     }
@@ -143,7 +150,7 @@ export function start(loadSDK) {
       childList: true, subtree: true, characterData: enabled, attributes: true,
       attributeFilter: ['data-language', 'data-lang', 'class',
         'data-is-streaming', 'data-streaming', 'data-message-status', 'aria-busy',
-        'data-testid', 'aria-label', 'hidden', 'aria-hidden', 'data-code-block', 'data-message-author-role', 'data-role',
+        'data-testid', 'aria-label', 'hidden', 'aria-hidden', 'data-code-block', 'data-message-author-role', 'data-role', 'data-duet-open', 'data-theme',
         'contenteditable', 'data-chat-id', 'data-thread-id', 'data-conversation-id', 'data-status', 'data-send-status'],
     });
     schedule();

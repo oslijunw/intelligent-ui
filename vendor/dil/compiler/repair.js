@@ -14,7 +14,7 @@
  *    inside parses fine; the fence lines would render as literal backticks. They are
  *    dropped during markdown lowering (see markdown.js); here we only report them.
  */
-const { splitStatements, rewriteStatement, declarationIssue } = require('./statements');
+const { splitStatements, statementParts, rewriteStatement, declarationIssue } = require('./statements');
 const { isExpression, isStatement } = require('./validate');
 const { readBalanced } = require('./scanner');
 
@@ -58,11 +58,15 @@ function prepareDocument(nodes, source, options, issues) {
           const span = readBalanced(source, node.pos);
           if (!span.ok || span.inner.slice('@body'.length).trim() !== node.code) continue;
         }
-        for (const code of splitStatements(node.code)) {
+        const parts = statementParts(node.code);
+        for (const { code, start } of parts) {
+          // Preserve the directive site for a single declaration. In a script
+          // block each guard needs the position of the statement it protects.
+          const pos = parts.length > 1 ? node.codePos + start : node.pos;
           const issue = !top && declarationIssue(code, scope !== document);
           if (issue || !isStatement(rewriteStatement(code))) {
-            issues.push({ code: issue || 'invalid_statement', action: 'dropped', stage: 'statement', pos: node.pos });
-          } else scope.push({ code, pos: node.pos });
+            issues.push({ code: issue || 'invalid_statement', action: 'dropped', stage: 'statement', pos });
+          } else scope.push({ code, pos });
         }
       } else if (node.type === 'if' || node.type === 'each') {
         for (const branch of node.type === 'if' ? node.branches : [node]) {

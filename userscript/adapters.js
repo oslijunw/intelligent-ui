@@ -2,6 +2,7 @@
 const sites = [
   {
     hosts: ['chat.deepseek.com'],
+    deferAttachment: true,
     editor: '#chat-input,textarea[placeholder*="DeepSeek" i],textarea.ds-scroll-area',
     send: '[data-testid="send-button"],.ds-icon-button--primary,.ds-button--primary',
     iconGroup: '.ds-button[role="button"],.ds-icon-button[role="button"]',
@@ -100,21 +101,33 @@ const fileCard = '[data-attachment-id],[data-file-id],[data-testid="attachment"]
 const failedFile = '[data-upload-status="failed"],[data-upload-status="error"],[data-status="failed"],[data-status="error"]';
 const unavailableFile = failedFile + ',[hidden],[aria-hidden="true"],[data-iui],nav,aside,[role="dialog"],[role="tooltip"]';
 
-function hasFile(root, editor) {
+const pastedName = '[title$=".txt" i],[aria-label$=".txt" i],[data-file-name$=".txt" i],[data-file-type="txt" i],'
+  + '[download$=".txt" i]';
+const fileSize = /(?:txt|md|csv|pdf|json|docx?|xlsx?|pptx?)\s*(?:[·|,，-]\s*)?\d+(?:\.\d+)?\s*(?:[kmgt]i?)?b(?:\s*×)?$/i;
+
+function hasFile(root, editor, beforePaste) {
   // A native picker can be hidden. Inspect selection counts only, never file contents.
   for (const input of root.querySelectorAll('input[type="file"]')) {
     if (input.files?.length && !input.disabled && !input.closest(failedFile + ',[data-iui],nav,aside,[role="dialog"]')) return true;
   }
   // Some clients turn a long paste into a file card with only a type and size.
   // Match that metadata together even when the name has been ellipsized.
-  for (const el of root.querySelectorAll(fileCard + ',div,span,li')) {
+  for (const el of root.querySelectorAll(fileCard + ',' + pastedName + ',div,span,li,button,[role="button"]')) {
     if (el === editor || el.contains(editor) || el.closest(unavailableFile)) continue;
-    if (el.matches('button,[role="button"]') && /上传|upload|attach files/i.test(buttonLabel(el))) continue;
-    if (!el.matches(fileCard)) {
-      const label = el.textContent.trim();
-      if (label.length > 300 || !/(?:txt|md|csv|pdf|json|docx?|xlsx?|pptx?)\s*(?:[·|,，-]\s*)?\d+(?:\.\d+)?\s*(?:[kmgt]i?)?b(?:\s*×)?$/i.test(label)
-          || el.closest('button,label,[role="button"]') || el.querySelector(unavailableFile + ',label,input[type="file"]')
-          || /上传|支持格式|upload|maximum|上限/i.test(label)) continue;
+    const control = el.closest('button,label,[role="button"]');
+    if (control && /上传|upload|attach files|选择文件/i.test(buttonLabel(control))) continue;
+    // A newly created TXT preview may show a truncated name with no size.
+    // A pre-existing link or the paste event alone is never enough.
+    const pasted = beforePaste && el.matches(pastedName) && !beforePaste.has(el);
+    if (!pasted && !el.matches(fileCard)) {
+      let label = el.textContent.trim();
+      if (label.length > 300 || el.querySelector('input[type="file"]')) continue;
+      if (el.querySelector(unavailableFile)) {
+        const visible = el.cloneNode(true);
+        visible.querySelectorAll(unavailableFile).forEach(node => node.remove());
+        label = visible.textContent.trim();
+      }
+      if (!fileSize.test(label) || /上传|支持格式|upload|maximum|上限/i.test(label)) continue;
     }
     if (el.closest('textarea,[contenteditable="true"]') && !el.closest('[contenteditable="false"]')) continue;
     if (getComputedStyle(el).visibility === 'hidden') continue;
@@ -157,21 +170,35 @@ export function adapter() {
     const block = node.closest('.md-code-block,.ds-code-block');
     return !block?.querySelector('.md-code-block-banner,.md-code-block-language');
   }
-  function hasAttachment(editor) {
-    // Never scan the transcript, previous uploads or another form for a file.
+  function attachmentRoot(editor) {
+    // A paste preview can sit beside the form. Enter doesn't require a
+    // recognizable send icon. Stop before another editor or the transcript.
     let root;
     const controls = [send, site?.iconGroup].filter(Boolean).join(',');
-    for (let node = editor.parentElement, n = 0; node && node !== document.body && n < 8; node = node.parentElement, n++) {
+    const form = editor.closest('form');
+    const known = site && editor.closest(site.editor);
+    for (let node = editor.parentElement, n = 0; node && node !== document.body && n < 14; node = node.parentElement, n++) {
       if (node.matches('nav,aside,article,[role="log"]')
-          || node.querySelector(user + ',' + answer + ',form,[data-message-id],[data-msg-id],[role="log"],.chat-message,.message')) break;
-      if (node.matches(composerRoot)) { root = node; break; }
-      if (node.querySelector(controls) || [...node.querySelectorAll(buttonSelector)].some(b => labelledSend.test(buttonLabel(b)))) root = node;
-      if (node.matches('main,[role="main"]')) break;
+          || node.querySelector(user + ',' + answer + ',[data-message-id],[data-msg-id],[role="log"],.chat-message,.message')
+          || [...node.querySelectorAll('form')].some(other => other !== form)
+          || [...node.querySelectorAll(editable)].some(other => !editor.contains(other) && usable(other))) break;
+      if (known || node.matches(composerRoot) || node.querySelector(controls)
+          || [...node.querySelectorAll(buttonSelector)].some(b => labelledSend.test(buttonLabel(b)))) root = node;
+      if (node.matches('main,[role="main"]') || (form && node === form.parentElement)) break;
     }
-    return Boolean(root && hasFile(root, editor));
+    return root;
+  }
+  function beforePaste(editor) {
+    const root = attachmentRoot(editor);
+    return new WeakSet(root?.querySelectorAll(pastedName) || []);
+  }
+  function hasAttachment(editor, before) {
+    const root = attachmentRoot(editor);
+    return Boolean(root && hasFile(root, editor, before));
   }
   function deferInput(editor) {
-    return site?.deferInput || !editor.matches('textarea');
+    return site?.deferInput || !editor.matches('textarea')
+      || (site?.deferAttachment && !editor.value.replace(/[\s\u200b\u2060\ufeff]/g, ''));
   }
   function usable(node) {
     if (!node.matches(editable) || node.matches(':disabled,[readonly],[aria-disabled="true"],[aria-readonly="true"]')
@@ -250,7 +277,7 @@ export function adapter() {
     if (stop && !stop.closest('[hidden],[aria-hidden="true"],[data-iui],nav,aside')
         && getComputedStyle(stop).display !== 'none' && getComputedStyle(stop).visibility !== 'hidden') return true;
   }
-  return { known: Boolean(site), user, answer, userContent, composer, hasAttachment, isSend, deferInput, streaming, conversation: () => route(site) };
+  return { known: Boolean(site), user, answer, userContent, composer, beforePaste, hasAttachment, isSend, deferInput, streaming, conversation: () => route(site) };
 }
 
 export function readEditor(node) {

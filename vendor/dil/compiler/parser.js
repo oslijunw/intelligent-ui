@@ -321,9 +321,9 @@ function readAppDirective(ctx) {
   const { src } = ctx;
   const pos = ctx.i;
   let braced = readBalanced(src, pos);
-  // A partial multiline memo must not be reinterpreted as visible Markdown
+  // A partial script block or memo must not be reinterpreted as visible Markdown
   // or as separate directives while the factory body is still arriving.
-  if (!braced.ok && /^\{@body\s+(?:const|let|var)\s+[\w$]+\s*=\s*DIL\.useMemo\s*\(/.test(src.slice(pos))
+  if (!braced.ok && /^\{@body(?:[ \t]*\r?\n|\s+(?:const|let|var)\s+[\w$]+\s*=\s*DIL\.useMemo\s*\()/.test(src.slice(pos))
       && !runsIntoNextDirective(braced.inner)) {
     ctx.diag.add('unterminated_braced_value', pos, { directive: 'body', action: 'deferred' });
     ctx.i = src.length;
@@ -349,7 +349,8 @@ function readAppDirective(ctx) {
     ctx.diag.add('empty_app_directive', pos, { action: 'recovered_parse' });
     return null;
   }
-  return { type: 'stmt', name: m[1], code: m[2].trim(), pos };
+  const codePos = pos + 1 + braced.inner.length - m[2].length;
+  return { type: 'stmt', name: m[1], code: m[2].trim(), pos, codePos };
 }
 
 function readBlock(ctx, closeTag) {
@@ -495,7 +496,25 @@ function readAttributes(ctx, tag, i) {
       attrs.push({ name, kind: 'string', value, pos: j });
       i = Math.min(k + 1, src.length);
     } else if (q === '{') {
-      let braced = readBalanced(src, j);
+      // A generated callback sometimes ends in a stray quote instead of }.
+      // Stop before it starts a string that would consume the next buttons.
+      // The scanner skips JS strings/comments and Acorn must accept the
+      // entire callback before the quote, with no partial or invented code.
+      const stop = /^on[A-Z]/.test(name) ? (text, offset) => {
+        if (text[offset] !== ')' && text[offset] !== '}') return 0;
+        if (!/^["']\s*\/?>/.test(text.slice(offset + 1))) return 0;
+        const value = text.slice(j + 1, offset + 1).trimStart();
+        try {
+          const expr = parseExpressionAt(value, 0, { ecmaVersion: 2022 });
+          if (expr.end === value.length && ['ArrowFunctionExpression', 'FunctionExpression'].includes(expr.type)) return offset + 2;
+        } catch { /* The quote may start a legitimate string argument. */ }
+        return 0;
+      } : undefined;
+      let braced = readBalanced(src, j, '{', '}', stop);
+      if (braced.stopped) {
+        braced = { inner: src.slice(j + 1, braced.end - 1), end: braced.end, ok: true };
+        ctx.diag.add('missing_attribute_brace', j, { tag, action: 'recovered_parse' });
+      }
       if (!braced.ok) {
         // A complete callback can be followed by another attribute even when the
         // model omitted the outer `}`. Recover only a syntactically complete JS

@@ -18,10 +18,13 @@ const styles = `
     font:500 12px/1.5 system-ui,sans-serif; border-radius:999px; cursor:pointer; white-space:nowrap}
   button:hover {background:color-mix(in srgb,currentColor 8%,transparent)}
   button:focus-visible {outline:2px solid currentColor; outline-offset:2px}
-  button[role=switch] {min-height:32px; padding-inline:12px}
+  button[role=switch] {height:32px; box-sizing:border-box; padding-inline:12px;
+    color:CanvasText; background:color-mix(in srgb,Canvas 94%,transparent);
+    backdrop-filter:blur(10px); transition:background-color .15s,border-color .15s}
+  button[role=switch]:hover {background:color-mix(in srgb,CanvasText 8%,Canvas); border-color:color-mix(in srgb,CanvasText 42%,transparent)}
   button[role=switch]::before {content:""; height:7px; width:7px; border:1px solid currentColor; border-radius:50%}
   button[aria-checked=true]::before {background:currentColor}
-  button[aria-checked=false] {opacity:.65}
+  button[aria-checked=false] {color:color-mix(in srgb,CanvasText 70%,Canvas)}
   .question {font:inherit; white-space:pre-wrap; overflow-wrap:anywhere}
   .view {min-width:0; overflow-wrap:anywhere; margin:6px 0 12px}
   [hidden] {display:none!important}
@@ -55,23 +58,67 @@ export function notify(message) {
 
 export function createSwitch(toggle) {
   const { host, shadow, button } = panel('switch');
-  host.style.cssText = 'position:fixed;z-index:2147483000;right:16px;bottom:16px;width:max-content';
+  host.style.cssText = 'position:fixed!important;z-index:2147483000!important;right:16px!important;bottom:16px;width:max-content!important;display:block!important';
   button.textContent = 'Intelligent UI';
   button.setAttribute('role', 'switch');
   button.addEventListener('click', toggle);
   shadow.append(button);
+  let editor, composer, duet;
+  // Both launchers work independently. Only the optional peer receives an
+  // offset, never the page root or the styles of the rendered DIL components.
+  function place() {
+    if (!host.isConnected) return;
+    const width = host.getBoundingClientRect().width || 128;
+    const height = window.innerHeight;
+    const rect = composer?.getBoundingClientRect();
+    const input = editor?.getBoundingClientRect();
+    const box = rect?.height && rect.height < height * .8 ? rect : input;
+    const peer = duet?.isConnected && !duet.style.left;
+    const panel = duet?.hasAttribute('data-duet-open');
+    const right = panel && window.innerWidth >= 640 ? 472 : 16;
+    host.style.setProperty('right', right + 'px', 'important');
+    const gap = peer ? 40 : 0;
+    let bottom = 16;
+    if (!(panel && right === 16) && box?.height && box.right > window.innerWidth - right - width - 12
+        && box.left < window.innerWidth - right && box.bottom > height - 48 - gap) {
+      bottom = height - box.top + (box === input ? 36 : 12);
+    }
+    bottom = Math.max(8, Math.min(bottom, height - 40 - gap));
+    if (peer) duet.style.setProperty('--duet-dock-bottom', bottom + 'px');
+    let y = bottom + gap;
+    if (duet?.isConnected && !peer) {
+      const other = duet.getBoundingClientRect();
+      if (other.right > window.innerWidth - right - width - 8 && other.left < window.innerWidth - right + 8
+          && other.top < height - y + 8 && other.bottom > height - y - 40)
+        y = Math.min(height - 40, height - other.top + 8);
+    }
+    host.style.setProperty('bottom', Math.max(8, y) + 'px', 'important');
+  }
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+  window.addEventListener('pointerup', place);
   return {
-    update(editor, enabled) {
-      if (!editor) { host.remove(); return; }
+    update(next, enabled) {
       if (!host.isConnected) document.body.append(host);
-      const rect = editor.getBoundingClientRect();
-      // Stay outside the composer. The menu is available on narrow screens.
-      const room = window.innerWidth - rect.right;
-      host.style.display = room < 162 ? 'none' : 'block';
-      host.style.bottom = Math.max(16, window.innerHeight - rect.bottom) + 'px';
+      const container = next?.closest('form,.chat-input,.composer,[data-chat-input],[data-testid="chat_input"]');
+      if (next !== editor || container !== composer) {
+        observer?.disconnect();
+        editor = next;
+        composer = container;
+        if (editor) observer?.observe(editor);
+        if (composer) observer?.observe(composer);
+      }
+      duet = document.getElementById('duet-userscript-host') || document.getElementById('duet-userscript-launcher');
+      const ink = getComputedStyle(document.body).color.match(/\d+/g);
+      host.style.colorScheme = ink ? (ink.slice(0, 3).reduce((sum, c) => sum + Number(c), 0) > 382 ? 'dark' : 'light') : 'light dark';
       button.setAttribute('aria-checked', String(enabled));
+      place();
     },
-    destroy() { host.remove(); },
+    destroy() {
+      observer?.disconnect();
+      window.removeEventListener('pointerup', place);
+      duet?.style.removeProperty('--duet-dock-bottom');
+      host.remove();
+    },
   };
 }
 
@@ -180,6 +227,7 @@ const problems = {
   'unsupported-tag': '不支持该组件',
   'host-component-unavailable': '组件不可用',
   invalid_statement: '声明语法错误，已跳过',
+  invalid_attribute_element: '控件属性不完整，已跳过',
   unsupported_statement_scope: '此处不支持该语句，已跳过',
   scoped_hook: '请将 Hook 声明移到条件或循环外',
   invalid_text_attribute: '文字属性无效，已跳过',
@@ -207,7 +255,7 @@ function createView(node, sdk, id, followUp) {
     } else if (message) runtime = here + message;
     else return;
     // Only the user's source toggle changes visibility, including on failure.
-    error.textContent = runtime || syntax || calculation;
+    error.textContent = runtime || calculation || syntax;
   }
   function display(streaming) {
     if (!node.isConnected) return;
