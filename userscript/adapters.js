@@ -3,6 +3,8 @@ const sites = [
   {
     hosts: ['chat.deepseek.com'],
     deferAttachment: true,
+    editScope: '[data-virtual-list-item-key]',
+    editField: 'textarea.ds-textarea__textarea',
     editor: '#chat-input,textarea[placeholder*="DeepSeek" i],textarea.ds-scroll-area',
     send: '[data-testid="send-button"],.ds-icon-button--primary,.ds-button--primary',
     iconGroup: '.ds-button[role="button"],.ds-icon-button[role="button"]',
@@ -34,6 +36,9 @@ const sites = [
   },
   {
     hosts: ['www.doubao.com', 'doubao.com'],
+    editScope: '[data-testid="send_message"]',
+    editField: '[data-testid="editing_message_content_input"]',
+    editSend: '[data-testid="editing_message_content_confirm"]',
     editor: '[data-testid="chat_input_input"],#flow-end-msg-send-input,textarea.semi-input-textarea',
     send: '#flow-end-msg-send,[data-testid="chat_input_send_button"],[data-testid="chat_input_send_btn"]',
     deferInput: true,
@@ -103,6 +108,8 @@ const unavailableFile = failedFile + ',[hidden],[aria-hidden="true"],[data-iui],
 
 const pastedName = '[title$=".txt" i],[aria-label$=".txt" i],[data-file-name$=".txt" i],[data-file-type="txt" i],'
   + '[download$=".txt" i]';
+const pasteCard = '.ds-animated-size-item,[tabindex="0"],button,[role="button"],li';
+const pasteAction = /\.txt\s*(?:粘贴原文至输入框|粘貼原文至輸入框|paste (?:as (?:plain )?text|(?:original )?text (?:into|to) (?:the )?input(?: box)?))$/i;
 const fileSize = /(?:txt|md|csv|pdf|json|docx?|xlsx?|pptx?)\s*(?:[·|,，-]\s*)?\d+(?:\.\d+)?\s*(?:[kmgt]i?)?b(?:\s*×)?$/i;
 
 function hasFile(root, editor, beforePaste) {
@@ -112,14 +119,14 @@ function hasFile(root, editor, beforePaste) {
   }
   // Some clients turn a long paste into a file card with only a type and size.
   // Match that metadata together even when the name has been ellipsized.
-  for (const el of root.querySelectorAll(fileCard + ',' + pastedName + ',div,span,li,button,[role="button"]')) {
+  for (const el of root.querySelectorAll(fileCard + ',' + pastedName + ',' + pasteCard + ',div,span')) {
     if (el === editor || el.contains(editor) || el.closest(unavailableFile)) continue;
     const control = el.closest('button,label,[role="button"]');
     if (control && /上传|upload|attach files|选择文件/i.test(buttonLabel(control))) continue;
     // A newly created TXT preview may show a truncated name with no size.
     // A pre-existing link or the paste event alone is never enough.
-    const pasted = beforePaste && el.matches(pastedName) && !beforePaste.has(el);
-    if (!pasted && !el.matches(fileCard)) {
+    const added = beforePaste && !beforePaste.has(el);
+    if (!(added && el.matches(pastedName)) && !el.matches(fileCard)) {
       let label = el.textContent.trim();
       if (label.length > 300 || el.querySelector('input[type="file"]')) continue;
       if (el.querySelector(unavailableFile)) {
@@ -127,7 +134,13 @@ function hasFile(root, editor, beforePaste) {
         visible.querySelectorAll(unavailableFile).forEach(node => node.remove());
         label = visible.textContent.trim();
       }
-      if (!fileSize.test(label) || /上传|支持格式|upload|maximum|上限/i.test(label)) continue;
+      // DeepSeek exposes the filename and a restore action before sending.
+      // Only the history card includes the file size. A name alone must be
+      // inside a newly pasted control, never in surrounding text or a link.
+      const preview = el.matches(pasteCard) && !el.closest('a[href]') && !el.querySelector('a[href]')
+        && (pasteAction.test(label) || (added && /\.txt$/i.test(label)));
+      if ((!preview && !fileSize.test(label)) || /支持格式|maximum|上限/i.test(label)
+          || (!preview && /上传|upload/i.test(label))) continue;
     }
     if (el.closest('textarea,[contenteditable="true"]') && !el.closest('[contenteditable="false"]')) continue;
     if (getComputedStyle(el).visibility === 'hidden') continue;
@@ -160,6 +173,11 @@ export function adapter() {
   const user = [site?.message, explicitUser].filter(Boolean).join(',');
   const answer = [site?.answer, genericAnswer].filter(Boolean).join(',');
   const send = [site?.send, sendSelector].filter(Boolean).join(',');
+  function editScope(node) {
+    if (!site?.editScope || !node) return null;
+    const scope = node.closest(site.editScope);
+    return scope?.querySelector(site.editField) ? scope : null;
+  }
   function userContent(node) {
     // DeepSeek reuses .ds-message for both roles. Its markdown wrapper can
     // disappear while the assistant is still streaming a code block.
@@ -171,6 +189,8 @@ export function adapter() {
     return !block?.querySelector('.md-code-block-banner,.md-code-block-language');
   }
   function attachmentRoot(editor) {
+    const edit = editScope(editor);
+    if (edit) return editor.closest('.ds-textarea') || edit;
     // A paste preview can sit beside the form. Enter doesn't require a
     // recognizable send icon. Stop before another editor or the transcript.
     let root;
@@ -190,7 +210,7 @@ export function adapter() {
   }
   function beforePaste(editor) {
     const root = attachmentRoot(editor);
-    return new WeakSet(root?.querySelectorAll(pastedName) || []);
+    return new WeakSet(root?.querySelectorAll(pastedName + ',' + pasteCard) || []);
   }
   function hasAttachment(editor, before) {
     const root = attachmentRoot(editor);
@@ -200,9 +220,9 @@ export function adapter() {
     return site?.deferInput || !editor.matches('textarea')
       || (site?.deferAttachment && !editor.value.replace(/[\s\u200b\u2060\ufeff]/g, ''));
   }
-  function usable(node) {
+  function usable(node, editing = false) {
     if (!node.matches(editable) || node.matches(':disabled,[readonly],[aria-disabled="true"],[aria-readonly="true"]')
-        || node.closest(excluded + ',' + user + ',' + answer)) return false;
+        || node.closest(excluded + ',' + answer) || (!editing && (node.closest(user) || editScope(node)))) return false;
     const label = [node.id, node.getAttribute('placeholder'), node.getAttribute('aria-label'), node.getAttribute('data-placeholder')].join(' ');
     if (/\b(comment|feedback|rename|filter|title)\b|搜索历史|搜索对话|反馈|评论|重命名/i.test(label)) return false;
     if (!(site && node.closest(site.editor)) && /\bsearch\b|搜索/i.test(label)) return false;
@@ -212,8 +232,21 @@ export function adapter() {
     }
     return true;
   }
-  function composer() {
-    const candidates = [...document.querySelectorAll(editable)].filter(usable);
+  function composer(target) {
+    // The bottom composer stays mounted while an earlier message is edited.
+    // Resolve the editor from the event, including clicks on a sibling button.
+    const edit = editScope(target);
+    if (edit) {
+      const field = edit.querySelector(site.editField);
+      const editor = field.matches(editable) ? field : field.querySelector(editable);
+      return editor && usable(editor, true) ? editor : null;
+    }
+    const area = target?.closest(composerRoot);
+    const candidates = [...document.querySelectorAll(editable)].filter(node => usable(node));
+    if (area) {
+      const local = candidates.filter(node => node.closest(composerRoot) === area);
+      if (local.length === 1 && site && local[0].closest(site.editor)) return local[0];
+    }
     if (site) {
       // The test id sometimes lives on the wrapper rather than the editable.
       const primary = candidates.filter(node => node.closest(site.editor));
@@ -233,7 +266,9 @@ export function adapter() {
   }
   function isSend(target, editor) {
     const button = target.closest(send + ',' + buttonSelector);
-    if (!button || button.closest('[data-iui],[aria-disabled="true"],:disabled,nav,aside,' + user + ',' + answer)) return false;
+    if (!button || button.closest('[data-iui],[aria-disabled="true"],:disabled,nav,aside,' + answer)) return false;
+    const edit = editScope(editor);
+    if (editScope(button) !== edit || (!edit && button.closest(user))) return false;
     const label = buttonLabel(button);
     if (/stop|cancel|停止|取消|录音|voice|dictat|上传|附件|attach|移除|删除|remove file/i.test(label)
         || target.closest(fileCard)
@@ -241,10 +276,17 @@ export function adapter() {
     const form = editor.closest('form');
     if (form && button.closest('form') && button.closest('form') !== form) return false;
     if (button.closest('[role="search"],[role="dialog"]')) return false;
+    if (edit) return site.editSend ? button.matches(site.editSend) : labelledSend.test(label);
     // DeepSeek also uses an unlabelled icon after the attachment button.
     const icon = !label && site?.iconGroup && button.matches(site.iconGroup);
     if (!icon && !target.closest(send) && !labelledSend.test(label)
         && !(form && button.form === form && button.type === 'submit')) return false;
+    const region = editor.closest(composerRoot);
+    const targetRegion = button.closest(composerRoot);
+    if (region && targetRegion) {
+      if (region !== targetRegion) return false;
+      if (!icon || button.matches(send)) return true;
+    }
     if ((button.form && button.form === form) || (!icon && button.parentElement === editor.parentElement)) return true;
     let parent = editor.parentElement;
     for (let n = 0; parent && parent !== document.body && n < 7; n++, parent = parent.parentElement) {

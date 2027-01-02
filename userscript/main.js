@@ -62,7 +62,7 @@ export function start(loadSDK) {
       }
       if (nav?.matches('a[href]')) { session.navigate(); return; }
     }
-    const editor = site.composer();
+    const editor = site.composer(event.target);
     if (!editor) return;
     if (event.type === 'paste') {
       // Capture only the existing file markers, not clipboard data or contents.
@@ -78,7 +78,8 @@ export function start(loadSDK) {
       event.stopImmediatePropagation();
       return;
     }
-    const defer = event.cancelable && site.deferInput(editor);
+    const defer = event.cancelable && (site.deferInput(editor)
+      || (session.recentPaste(editor) && !readEditor(editor).trim()));
     const target = event.target;
     const button = event.type === 'click' && target.closest('button,[role="button"],input[type="submit"]');
     const submitter = event.submitter;
@@ -92,19 +93,25 @@ export function start(loadSDK) {
     event.stopImmediatePropagation();
     const replay = event.type === 'keydown' ? new KeyboardEvent('keydown', event)
       : event.type === 'click' ? new MouseEvent('click', event) : null;
-    setTimeout(() => {
+    const resume = () => {
       if (session !== active) return;
       const dest = target.isConnected ? target : button;
-      const valid = location.href === url && dest?.isConnected && site.composer() === editor
+      const valid = location.href === url && dest?.isConnected && site.composer(dest) === editor
         && (event.type !== 'click' || site.isSend(dest, editor))
         && (event.type !== 'submit' || (dest === editor.closest('form') && (!submitter || submitter.form === dest)));
-      if (!active.confirm(inserted, valid)) return;
+      const status = active.confirm(inserted, valid);
+      if (status === 'wait') {
+        setTimeout(resume, 24);
+        return;
+      }
+      if (!status) return;
       replaying = true;
       try {
         if (replay) dest.dispatchEvent(replay);
         else dest.requestSubmit(submitter || undefined);
       } finally { replaying = false; }
-    }, 24);
+    };
+    setTimeout(resume, 24);
   }
 
   const observer = new MutationObserver(schedule);
@@ -126,7 +133,7 @@ export function start(loadSDK) {
     if (menu != null) GM_unregisterMenuCommand(menu);
     if (manualMenu != null) GM_unregisterMenuCommand(manualMenu);
     menu = GM_registerMenuCommand((enabled ? '在本站停用' : '在本站启用') + ' Intelligent UI', toggle);
-    manualMenu = enabled ? GM_registerMenuCommand('为当前消息附加提示词', () => session?.manual(site.composer())) : null;
+    manualMenu = enabled ? GM_registerMenuCommand('为当前消息附加提示词', () => session?.manual(site.composer(document.activeElement))) : null;
     for (const type of ['keydown', 'click', 'submit', 'paste']) {
       window.removeEventListener(type, intercept, true);
       if (enabled) window.addEventListener(type, intercept, true);

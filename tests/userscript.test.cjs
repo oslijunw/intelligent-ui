@@ -520,6 +520,163 @@ test('the site switch stays mounted with no editor, on narrow screens and when d
   assert.equal(p.doc.querySelectorAll('[data-iui="switch"]').length, 1);
 });
 
+// DeepSeek shows "TXT 5.77KB" only in history. Its actual paste preview has
+// a filename in a text node and a restore action, with no file attributes.
+const dsPasteCard = `<div class="ds-animated-size-item"><div tabindex="0"><div>
+  <div><div><div>模拟器.txt</div><div></div></div><div>粘贴原文至输入框</div></div>
+</div></div></div>`;
+const dsHome = `<main><div class="tray"></div><div><input type="file" hidden>
+  <div><textarea class="ds-scroll-area" placeholder="给 DeepSeek 发送消息"></textarea></div>
+  <div role="button" class="ds-button ds-button--primary"></div>
+</div></main>`;
+function pastePreview(p) {
+  const event = new p.w.Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', {get() { throw Error('clipboard read'); }});
+  p.editor.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, false);
+}
+
+for (const via of ['Enter', 'click', 'immediate Enter']) {
+  test('DeepSeek native paste card sends once via ' + via, async t => {
+    const p = page(t, 'https://chat.deepseek.com/', dsHome);
+    const tray = p.doc.querySelector('.tray');
+    const sent = [];
+    const receive = () => {
+      sent.push(p.get());
+      const bubble = p.doc.createElement('div');
+      bubble.className = 'ds-message';
+      bubble.innerHTML = '<div>模拟器.txt TXT 5.77KB</div><div></div>';
+      bubble.lastChild.textContent = p.get();
+      p.doc.querySelector('main').before(bubble);
+      p.set('');
+      tray.replaceChildren();
+      p.w.history.replaceState({}, '', '/a/chat/s/paste');
+    };
+    p.editor.addEventListener('keydown', receive);
+    const send = p.doc.querySelector('[role=button]');
+    send.addEventListener('click', receive);
+    pastePreview(p);
+    if (via === 'immediate Enter') {
+      p.enter();
+      p.enter();
+      await wait(80);
+      assert.deepEqual(sent, []);
+      tray.innerHTML = dsPasteCard;
+    } else {
+      tray.innerHTML = dsPasteCard;
+      if (via === 'click') send.click(); else p.enter();
+    }
+    await until(() => sent.length > 0);
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].startsWith(begin) && sent[0].endsWith(end));
+    await until(() => p.storage.size === 1);
+    p.set('继续');
+    p.enter();
+    assert.deepEqual(sent.slice(1), ['继续']);
+  });
+}
+
+test('a late paste card cannot submit a changed draft, a new chat or a cancelled action', async t => {
+  for (const stage of ['edit', 'navigate', 'disable', 'repaste', 'removed']) {
+    const p = page(t, 'https://chat.deepseek.com/', dsHome);
+    const sent = [];
+    p.editor.addEventListener('keydown', () => sent.push(p.get()));
+    pastePreview(p);
+    p.enter();
+    if (stage === 'edit') p.set('新草稿');
+    if (stage === 'navigate') p.w.history.pushState({}, '', '/a/chat/s/other');
+    if (stage === 'disable') {
+      p.set('【');
+      p.toggle();
+    }
+    if (stage === 'repaste') pastePreview(p);
+    const tray = p.doc.querySelector('.tray');
+    tray.innerHTML = dsPasteCard;
+    if (stage === 'removed') {
+      await until(() => p.get().startsWith(begin));
+      tray.replaceChildren();
+    }
+    await wait(110);
+    assert.deepEqual(sent, [], stage);
+    assert.equal(p.get(), stage === 'edit' ? '新草稿' : stage === 'disable' ? '【' : '', stage);
+    assert.equal([...p.storage.keys()].some(key => key.startsWith('iui:sent:')), false, stage);
+  }
+});
+
+test('an unconfirmed paste times out without sending a prompt or using hidden or unrelated filenames', async t => {
+  const p = page(t, 'https://chat.deepseek.com/', dsHome);
+  const tray = p.doc.querySelector('.tray');
+  tray.innerHTML = '<div tabindex="0">旧链接.txt</div>';
+  const sent = [];
+  p.editor.addEventListener('keydown', () => sent.push(p.get()));
+  pastePreview(p);
+  tray.insertAdjacentHTML('beforeend', '<div hidden>' + dsPasteCard + '</div><div data-status="failed">' + dsPasteCard + '</div><span>支持格式 .txt</span>');
+  p.enter();
+  await until(() => p.doc.querySelector('[data-iui=notice]'));
+  tray.innerHTML = dsPasteCard;
+  await wait(90);
+  assert.deepEqual(sent, []);
+  assert.equal(p.get(), '');
+  assert.equal(p.storage.size, 0);
+});
+
+test('Doubao deep send button belongs to the same input surface, not a nearby composer', async t => {
+  const p = page(t, 'https://www.doubao.com/chat/', `<main></main>
+    <div data-testid="chat_input"><div class="guidance-input-content">
+      ${'<div>'.repeat(7)}<div data-testid="chat_input_input"><div><div contenteditable="true" class="tiptap ProseMirror"></div></div></div>${'</div>'.repeat(7)}
+      <button data-testid="chat_input_send_button" id="flow-end-msg-send" aria-label="发送"><span></span></button>
+    </div></div>
+    <div data-testid="chat_input"><button id="other" aria-label="发送"></button></div>`);
+  p.set('原文');
+  p.doc.querySelector('#other').click();
+  assert.equal(p.get(), '原文');
+  const send = p.doc.querySelector('#flow-end-msg-send');
+  const sent = [];
+  send.onclick = () => sent.push(p.get());
+  send.firstChild.click();
+  await until(() => sent.length === 1);
+  assert.ok(sent[0].startsWith('原文\n\n' + begin) && sent[0].endsWith(end));
+});
+
+for (const via of ['click','keydown']) {
+  test('message edit uses the inline editor only via ' + via, async t => {
+    for (const deep of [true, false]) {
+      const edit = deep ? `<div data-virtual-list-item-key="1">
+        <div class="ds-textarea">${dsPasteCard}<textarea class="ds-textarea__textarea"></textarea></div>
+        <div role="button" class="ds-button ds-button--primary" id="confirm">发送</div></div>`
+        : `<div data-testid="send_message"><div data-testid="chat_input_input"><div data-testid="editing_message_content_input" contenteditable="true"></div></div>
+          <button data-testid="editing_message_content_confirm" id="confirm">发送</button></div>`;
+      const p = page(t, deep ? 'https://chat.deepseek.com/a/chat/s/edit' : 'https://www.doubao.com/chat/edit',
+        `<main>${edit}<textarea id="chat-input" data-testid="chat_input_input">底部草稿</textarea></main>`);
+      const sent = [];
+      if (!deep) p.set('修改原文');
+      const send = p.doc.querySelector('#confirm');
+      (via === 'click' ? send : p.editor).addEventListener(via, () => sent.push(p.get()));
+      if (via === 'click') send.click(); else p.enter();
+      await until(() => sent.length === 1);
+      assert.equal(p.doc.querySelector('#chat-input').value, '底部草稿');
+      assert.ok(sent[0].startsWith((deep ? '' : '修改原文\n\n') + begin) && sent[0].endsWith(end));
+    }
+  });
+}
+
+test('a file conversion or a truncated echo cannot mark the conversation as injected', async t => {
+  for (const echo of ['模拟器.txt TXT 21.44KB', '问题' + begin + '不完整']) {
+    const p = page(t, 'https://chat.deepseek.com/a/chat/s/echo');
+    p.set('问题');
+    p.editor.addEventListener('keydown', () => {
+      p.doc.querySelector('main').innerHTML = '<div class="ds-message">' + echo + '</div>';
+      p.set('');
+    }, {once:true});
+    p.enter();
+    await until(() => p.doc.querySelector('[data-iui=notice]'));
+    assert.equal(p.storage.size, 0);
+    p.set('重试');
+    p.enter();
+    assert.ok(p.get().endsWith(end));
+  }
+});
+
 test('paste and Enter with only a TXT card reaches async DeepSeek state once and the next message is unchanged', async t => {
   const card = '<span>请为我构建…</span><span>TXT</span> <span>5.77 KB</span>';
   for (const [layout, file] of [

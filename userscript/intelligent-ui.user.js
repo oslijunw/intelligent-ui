@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Intelligent UI · 对话增强
 // @namespace    agentkit.intelligent-ui
-// @version      1.0.8
+// @version      1.0.9
 // @description  每个对话首次发送时附加 DIL 展示偏好，在回答中呈现交互组件。其他网站可通过菜单启用。
 // @match        https://*/*
 // @match        http://*/*
@@ -48,6 +48,8 @@ var plugin = (() => {
     {
       hosts: ["chat.deepseek.com"],
       deferAttachment: true,
+      editScope: "[data-virtual-list-item-key]",
+      editField: "textarea.ds-textarea__textarea",
       editor: '#chat-input,textarea[placeholder*="DeepSeek" i],textarea.ds-scroll-area',
       send: '[data-testid="send-button"],.ds-icon-button--primary,.ds-button--primary',
       iconGroup: '.ds-button[role="button"],.ds-icon-button[role="button"]',
@@ -82,6 +84,9 @@ var plugin = (() => {
     },
     {
       hosts: ["www.doubao.com", "doubao.com"],
+      editScope: '[data-testid="send_message"]',
+      editField: '[data-testid="editing_message_content_input"]',
+      editSend: '[data-testid="editing_message_content_confirm"]',
       editor: '[data-testid="chat_input_input"],#flow-end-msg-send-input,textarea.semi-input-textarea',
       send: '#flow-end-msg-send,[data-testid="chat_input_send_button"],[data-testid="chat_input_send_btn"]',
       deferInput: true,
@@ -152,17 +157,19 @@ var plugin = (() => {
   var failedFile = '[data-upload-status="failed"],[data-upload-status="error"],[data-status="failed"],[data-status="error"]';
   var unavailableFile = failedFile + ',[hidden],[aria-hidden="true"],[data-iui],nav,aside,[role="dialog"],[role="tooltip"]';
   var pastedName = '[title$=".txt" i],[aria-label$=".txt" i],[data-file-name$=".txt" i],[data-file-type="txt" i],[download$=".txt" i]';
+  var pasteCard = '.ds-animated-size-item,[tabindex="0"],button,[role="button"],li';
+  var pasteAction = /\.txt\s*(?:粘贴原文至输入框|粘貼原文至輸入框|paste (?:as (?:plain )?text|(?:original )?text (?:into|to) (?:the )?input(?: box)?))$/i;
   var fileSize = /(?:txt|md|csv|pdf|json|docx?|xlsx?|pptx?)\s*(?:[·|,，-]\s*)?\d+(?:\.\d+)?\s*(?:[kmgt]i?)?b(?:\s*×)?$/i;
   function hasFile(root, editor, beforePaste) {
     for (const input of root.querySelectorAll('input[type="file"]')) {
       if (input.files?.length && !input.disabled && !input.closest(failedFile + ',[data-iui],nav,aside,[role="dialog"]')) return true;
     }
-    for (const el of root.querySelectorAll(fileCard + "," + pastedName + ',div,span,li,button,[role="button"]')) {
+    for (const el of root.querySelectorAll(fileCard + "," + pastedName + "," + pasteCard + ",div,span")) {
       if (el === editor || el.contains(editor) || el.closest(unavailableFile)) continue;
       const control = el.closest('button,label,[role="button"]');
       if (control && /上传|upload|attach files|选择文件/i.test(buttonLabel(control))) continue;
-      const pasted = beforePaste && el.matches(pastedName) && !beforePaste.has(el);
-      if (!pasted && !el.matches(fileCard)) {
+      const added = beforePaste && !beforePaste.has(el);
+      if (!(added && el.matches(pastedName)) && !el.matches(fileCard)) {
         let label = el.textContent.trim();
         if (label.length > 300 || el.querySelector('input[type="file"]')) continue;
         if (el.querySelector(unavailableFile)) {
@@ -170,7 +177,8 @@ var plugin = (() => {
           visible.querySelectorAll(unavailableFile).forEach((node2) => node2.remove());
           label = visible.textContent.trim();
         }
-        if (!fileSize.test(label) || /上传|支持格式|upload|maximum|上限/i.test(label)) continue;
+        const preview = el.matches(pasteCard) && !el.closest("a[href]") && !el.querySelector("a[href]") && (pasteAction.test(label) || added && /\.txt$/i.test(label));
+        if (!preview && !fileSize.test(label) || /支持格式|maximum|上限/i.test(label) || !preview && /上传|upload/i.test(label)) continue;
       }
       if (el.closest('textarea,[contenteditable="true"]') && !el.closest('[contenteditable="false"]')) continue;
       if (getComputedStyle(el).visibility === "hidden") continue;
@@ -201,6 +209,11 @@ var plugin = (() => {
     const user = [site?.message, explicitUser].filter(Boolean).join(",");
     const answer = [site?.answer, genericAnswer].filter(Boolean).join(",");
     const send = [site?.send, sendSelector].filter(Boolean).join(",");
+    function editScope(node) {
+      if (!site?.editScope || !node) return null;
+      const scope = node.closest(site.editScope);
+      return scope?.querySelector(site.editField) ? scope : null;
+    }
     function userContent(node) {
       if (node.closest(explicitUser)) return true;
       const message = site?.message && node.closest(site.message);
@@ -209,6 +222,8 @@ var plugin = (() => {
       return !block?.querySelector(".md-code-block-banner,.md-code-block-language");
     }
     function attachmentRoot(editor) {
+      const edit = editScope(editor);
+      if (edit) return editor.closest(".ds-textarea") || edit;
       let root;
       const controls = [send, site?.iconGroup].filter(Boolean).join(",");
       const form = editor.closest("form");
@@ -222,7 +237,7 @@ var plugin = (() => {
     }
     function beforePaste(editor) {
       const root = attachmentRoot(editor);
-      return new WeakSet(root?.querySelectorAll(pastedName) || []);
+      return new WeakSet(root?.querySelectorAll(pastedName + "," + pasteCard) || []);
     }
     function hasAttachment(editor, before) {
       const root = attachmentRoot(editor);
@@ -231,8 +246,8 @@ var plugin = (() => {
     function deferInput(editor) {
       return site?.deferInput || !editor.matches("textarea") || site?.deferAttachment && !editor.value.replace(/[\s\u200b\u2060\ufeff]/g, "");
     }
-    function usable(node) {
-      if (!node.matches(editable) || node.matches(':disabled,[readonly],[aria-disabled="true"],[aria-readonly="true"]') || node.closest(excluded + "," + user + "," + answer)) return false;
+    function usable(node, editing = false) {
+      if (!node.matches(editable) || node.matches(':disabled,[readonly],[aria-disabled="true"],[aria-readonly="true"]') || node.closest(excluded + "," + answer) || !editing && (node.closest(user) || editScope(node))) return false;
       const label = [node.id, node.getAttribute("placeholder"), node.getAttribute("aria-label"), node.getAttribute("data-placeholder")].join(" ");
       if (/\b(comment|feedback|rename|filter|title)\b|搜索历史|搜索对话|反馈|评论|重命名/i.test(label)) return false;
       if (!(site && node.closest(site.editor)) && /\bsearch\b|搜索/i.test(label)) return false;
@@ -242,8 +257,19 @@ var plugin = (() => {
       }
       return true;
     }
-    function composer() {
-      const candidates = [...document.querySelectorAll(editable)].filter(usable);
+    function composer(target) {
+      const edit = editScope(target);
+      if (edit) {
+        const field = edit.querySelector(site.editField);
+        const editor = field.matches(editable) ? field : field.querySelector(editable);
+        return editor && usable(editor, true) ? editor : null;
+      }
+      const area = target?.closest(composerRoot);
+      const candidates = [...document.querySelectorAll(editable)].filter((node) => usable(node));
+      if (area) {
+        const local = candidates.filter((node) => node.closest(composerRoot) === area);
+        if (local.length === 1 && site && local[0].closest(site.editor)) return local[0];
+      }
       if (site) {
         const primary = candidates.filter((node) => node.closest(site.editor));
         if (primary.length) return primary.find((node) => node.contains(document.activeElement)) || primary.at(-1);
@@ -261,14 +287,23 @@ var plugin = (() => {
     }
     function isSend(target, editor) {
       const button = target.closest(send + "," + buttonSelector);
-      if (!button || button.closest('[data-iui],[aria-disabled="true"],:disabled,nav,aside,' + user + "," + answer)) return false;
+      if (!button || button.closest('[data-iui],[aria-disabled="true"],:disabled,nav,aside,' + answer)) return false;
+      const edit = editScope(editor);
+      if (editScope(button) !== edit || !edit && button.closest(user)) return false;
       const label = buttonLabel(button);
       if (/stop|cancel|停止|取消|录音|voice|dictat|上传|附件|attach|移除|删除|remove file/i.test(label) || target.closest(fileCard) || /stop/.test(button.dataset.testid || "") || button.matches('.stop,.disabled,[class*="--disabled"]')) return false;
       const form = editor.closest("form");
       if (form && button.closest("form") && button.closest("form") !== form) return false;
       if (button.closest('[role="search"],[role="dialog"]')) return false;
+      if (edit) return site.editSend ? button.matches(site.editSend) : labelledSend.test(label);
       const icon = !label && site?.iconGroup && button.matches(site.iconGroup);
       if (!icon && !target.closest(send) && !labelledSend.test(label) && !(form && button.form === form && button.type === "submit")) return false;
+      const region = editor.closest(composerRoot);
+      const targetRegion = button.closest(composerRoot);
+      if (region && targetRegion) {
+        if (region !== targetRegion) return false;
+        if (!icon || button.matches(send)) return true;
+      }
       if (button.form && button.form === form || !icon && button.parentElement === editor.parentElement) return true;
       let parent = editor.parentElement;
       for (let n = 0; parent && parent !== document.body && n < 7; n++, parent = parent.parentElement) {
@@ -592,6 +627,7 @@ Never invent facts, assets or tool results.
   // session.js
   var failed = (node) => node.closest('[data-send-status="failed"],[data-status="error"],[data-status="failed"]');
   var compact = (value) => value.replace(/[\s\u200b\u2060\ufeff]/g, "");
+  var previewWait = 1200;
   function promptNodes(site) {
     const result = /* @__PURE__ */ new Set();
     const generic = "[data-message-id],[data-msg-id],.message,.chat-message,.message-content,.bubble";
@@ -627,11 +663,11 @@ Never invent facts, assets or tool results.
     }
     function finish(undo) {
       if (!pending) return;
-      const { editor, timer, receipt, prefix, suffix } = pending;
+      const { editor, timer, receipt, prefix, suffix, deadline } = pending;
       clearTimeout(timer);
       clearTimeout(receipt);
       pending = null;
-      if (!undo || prefix == null || !editor.isConnected) return;
+      if (!undo || deadline || prefix == null || !editor.isConnected) return;
       const draft = readEditor(editor);
       if (draft.startsWith(prefix) && draft.slice(prefix.length).trim() && suffix.startsWith(draft.slice(prefix.length))) {
         editEnd(editor, "", prefix.length);
@@ -695,23 +731,23 @@ Never invent facts, assets or tool results.
       }
       if (settle && pending.receipt) {
         const last = latestUser();
-        if (last && last !== pending.previous) {
-          const text = last.textContent;
-          const original = pending.attachment || pending.prefix && compact(text).includes(compact(pending.prefix));
-          if (failed(last) || original && !text.includes(BEGIN)) {
-            finish(false);
-            notify2("未检测到完整提示词，下次发送将重试");
-            return;
-          }
+        if (last && last !== pending.previous && (failed(last) || !hasPrompt(last.textContent))) {
+          finish(false);
+          notify2("未检测到完整提示词，下次发送将重试");
+          return;
         }
-        if (pending.attachment) return;
+        if (pending.attachment || last || pending.before) return;
         if (!current) transferable = true;
         mark();
         finish(false);
       }
     }
     function pasted(editor) {
+      if (pending?.deadline) finish(false);
       if (!sent && !pending) paste = { editor, before: site.beforePaste(editor), at: Date.now(), id: site.conversation() };
+    }
+    function recentPaste(editor) {
+      return paste?.editor === editor && paste.id === current && Date.now() - paste.at < previewWait;
     }
     function append(editor, draft, suffix) {
       if (editEnd(editor, suffix)) return true;
@@ -743,19 +779,35 @@ Never invent facts, assets or tool results.
       if (sent || pending) return;
       const attachment = !compact(draft);
       const before = paste?.editor === editor && paste.id === current && Date.now() - paste.at < 12e4 ? paste.before : null;
-      if (attachment && !site.hasAttachment(editor, before)) {
+      const missing = attachment && !site.hasAttachment(editor, before);
+      if (missing && !(defer && before && recentPaste(editor))) {
         if (before) notify2("未识别到附件，可从油猴菜单手动附加提示词");
         return;
       }
       const existing = hasPrompt(draft);
       const suffix = (attachment ? "" : "\n\n") + PROMPT;
-      pending = { editor, prefix: existing ? null : draft, suffix, attachment, before, previous: latestUser(), ready: existing || !defer };
+      pending = {
+        editor,
+        prefix: existing ? null : draft,
+        suffix,
+        attachment,
+        before,
+        previous: latestUser(),
+        ready: existing || !defer,
+        deadline: missing ? Date.now() + previewWait : 0
+      };
+      if (missing) return pending;
+      return stage(pending);
+    }
+    function stage(item) {
+      const { editor, prefix: draft, suffix } = item;
+      const existing = draft == null;
       if (!existing && !append(editor, draft, suffix)) {
         finish(false);
         return;
       }
-      if (!pending) return;
-      if (!existing && !defer && readEditor(editor) !== draft + suffix) {
+      if (pending !== item) return;
+      if (!existing && item.ready && readEditor(editor) !== draft + suffix) {
         finish(true);
         notify2("未能写入完整提示词，下次发送将重试");
         return;
@@ -763,7 +815,7 @@ Never invent facts, assets or tool results.
       schedule();
       pending.timer = setTimeout(() => {
         observe(promptNodes(site), true);
-        if (pending && !existing) notify2(pending.attachment && pending.receipt ? "未确认附件消息包含提示词，下次发送将重试" : "未确认发送，请检查输入框后重试");
+        if (pending && !existing) notify2(pending.receipt ? pending.attachment ? "未确认附件消息包含提示词，下次发送将重试" : "未检测到完整提示词，下次发送将重试" : "未确认发送，请检查输入框后重试");
         finish(true);
       }, 1300);
       return !existing && pending;
@@ -771,6 +823,20 @@ Never invent facts, assets or tool results.
     function confirm(item, valid) {
       if (item !== pending) return false;
       const { editor, prefix, suffix, attachment } = item;
+      if (item.deadline) {
+        if (!valid || site.conversation() !== current || readEditor(editor) !== prefix) {
+          finish(false);
+          return false;
+        }
+        if (Date.now() >= item.deadline) {
+          finish(false);
+          notify2("未识别到附件，未发送，请检查后重试");
+          return false;
+        }
+        if (!site.hasAttachment(editor, item.before)) return "wait";
+        item.deadline = 0;
+        return stage(item) ? "wait" : false;
+      }
       if (!valid || compact(readEditor(editor)) !== compact(prefix + suffix) || site.conversation() !== current || attachment && !site.hasAttachment(editor, item.before)) {
         finish(true);
         notify2("输入内容已变化，请检查后重新发送");
@@ -789,6 +855,7 @@ Never invent facts, assets or tool results.
       confirm,
       pasted,
       manual,
+      recentPaste,
       waiting: (editor) => pending?.editor === editor && !pending.ready,
       navigate,
       destroy: () => finish(true)
@@ -1204,7 +1271,7 @@ Never invent facts, assets or tool results.
           return;
         }
       }
-      const editor = site.composer();
+      const editor = site.composer(event.target);
       if (!editor) return;
       if (event.type === "paste") {
         if (editor.contains(event.target)) session.pasted(editor);
@@ -1218,7 +1285,7 @@ Never invent facts, assets or tool results.
         event.stopImmediatePropagation();
         return;
       }
-      const defer = event.cancelable && site.deferInput(editor);
+      const defer = event.cancelable && (site.deferInput(editor) || session.recentPaste(editor) && !readEditor(editor).trim());
       const target = event.target;
       const button = event.type === "click" && target.closest('button,[role="button"],input[type="submit"]');
       const submitter = event.submitter;
@@ -1229,11 +1296,16 @@ Never invent facts, assets or tool results.
       event.preventDefault();
       event.stopImmediatePropagation();
       const replay = event.type === "keydown" ? new KeyboardEvent("keydown", event) : event.type === "click" ? new MouseEvent("click", event) : null;
-      setTimeout(() => {
+      const resume = () => {
         if (session !== active) return;
         const dest = target.isConnected ? target : button;
-        const valid = location.href === url && dest?.isConnected && site.composer() === editor && (event.type !== "click" || site.isSend(dest, editor)) && (event.type !== "submit" || dest === editor.closest("form") && (!submitter || submitter.form === dest));
-        if (!active.confirm(inserted, valid)) return;
+        const valid = location.href === url && dest?.isConnected && site.composer(dest) === editor && (event.type !== "click" || site.isSend(dest, editor)) && (event.type !== "submit" || dest === editor.closest("form") && (!submitter || submitter.form === dest));
+        const status = active.confirm(inserted, valid);
+        if (status === "wait") {
+          setTimeout(resume, 24);
+          return;
+        }
+        if (!status) return;
         replaying = true;
         try {
           if (replay) dest.dispatchEvent(replay);
@@ -1241,7 +1313,8 @@ Never invent facts, assets or tool results.
         } finally {
           replaying = false;
         }
-      }, 24);
+      };
+      setTimeout(resume, 24);
     }
     const observer = new MutationObserver(schedule);
     const navigation = schedule;
@@ -1260,7 +1333,7 @@ Never invent facts, assets or tool results.
       if (menu != null) GM_unregisterMenuCommand(menu);
       if (manualMenu != null) GM_unregisterMenuCommand(manualMenu);
       menu = GM_registerMenuCommand((enabled ? "在本站停用" : "在本站启用") + " Intelligent UI", toggle);
-      manualMenu = enabled ? GM_registerMenuCommand("为当前消息附加提示词", () => session?.manual(site.composer())) : null;
+      manualMenu = enabled ? GM_registerMenuCommand("为当前消息附加提示词", () => session?.manual(site.composer(document.activeElement))) : null;
       for (const type of ["keydown", "click", "submit", "paste"]) {
         window.removeEventListener(type, intercept, true);
         if (enabled) window.addEventListener(type, intercept, true);
